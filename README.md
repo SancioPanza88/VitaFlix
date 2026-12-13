@@ -38,4 +38,38 @@ On Linux with VitaSDK, SDL2, zlib and pthread, set VITASDK and run
 
 The installer is written to sfvita/VitaFlix-0.2.1.vpk. The entry point is sfvita/src/main.cpp. The dl directory includes FFmpeg 7.1.1 source and the dependency packages. See ffbuild.sh for configuration, sfvita/assets/data/licenses for third-party notices and the [test report](tests/README.md) for checks and limitations.
 
+## Status and bug reports
+
+VitaFlix is a work in progress built for personal use. Everything has been tested in Italy, mostly with the Italian interface and providers, so some things may not work in other languages, providers or countries.
+
+If something doesn't work, [open a bug report](https://github.com/SancioPanza88/VitaFlix/issues/new/choose) and attach ux0:data/streamflix/vita.log. Copy the log with VitaShell before launching the app again, because it is replaced at every launch.
+
+## Changelog
+
+### 0.2.1 (14 December 2026)
+
+Added
+- NASA+: on-demand documentaries, short videos and series from the NASA+ homepage.
+- US Movies & Series: eight live channels selected from the IPTV-org US playlist.
+- URL StreamingCommunity EN setting, with presets or a custom HTTPS address.
+- Brazilian Portuguese interface, Brazilian live TV providers, a local M3U playlist with optional EPG and channel categories (SELECT + Left/Right), adapted from VitaFlix-PTBR.
+- Diagnostics log in ux0:data/streamflix/vita.log and error codes in messages.
+
+Changed
+- StreamingCommunity (EN) starts on the current site and falls back to a second address if the first one fails.
+- System version 00.63, so the package installs over all previous builds and keeps favourites and settings.
+
+Tested
+- On a Linux desktop build: English home, search, a film and an episode on both StreamingCommunity addresses at 1280 × 720, including a simulated failure of the first address; NASA+ film, episode and search; all eight US channels; Italian film and episode regression; Pluto TV US.
+- On Vita3K: boot with US English settings and 68 interface checks in five languages; a local 24-second H.264/AAC clip played with no dropped frames.
+- Not yet tested on a physical console outside Italy or on a US network. See the [test report](tests/README.md).
+
+### 0.1 (13 December 2026)
+
+First public release (package VitaFlix-0.6.vpk).
+- 13 providers in five language groups: films and series from StreamingCommunity, Filmpalast and FrenchStream, plus Pluto TV and IPTV live channels.
+- Hardware H.264 playback of HTTPS HLS streams up to 1280 × 720.
+- Interface in Italian, English, Spanish, French, German and Polish, with favourites, search and touch controls.
+- Tested mainly with the Italian interface and providers.
+
 Based on [VitaFlix](https://github.com/SancioPanza88/VitaFlix) and [Streamflix Reborn](https://git.gay/streamflix-reborn2/streamflix). Portuguese localisation and selected player changes adapted from [VitaFlix-PTBR](https://github.com/joaopedr00000/VitaFlix-PTBR) and [PR #1](https://github.com/SancioPanza88/VitaFlix/pull/1). Additional catalogues use [NASA+](https://plus.nasa.gov/) and [IPTV-org](https://github.com/iptv-org/iptv).
