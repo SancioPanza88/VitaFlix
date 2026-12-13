@@ -10,7 +10,8 @@ Browse films, series and live TV and play them directly on the console over Wi-F
 No PC, phone or companion app required.
 
 ![Platform](https://img.shields.io/badge/platform-PS%20Vita-0b6fb0)
-![Version](https://img.shields.io/badge/version-0.6-4fe0c4)
+![Release](https://img.shields.io/badge/release-0.1-4fe0c4)
+![Status](https://img.shields.io/badge/status-early%20release-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 ![Languages](https://img.shields.io/badge/UI-IT%20%C2%B7%20EN%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20DE%20%C2%B7%20PL-lightgrey)
 
@@ -20,8 +21,17 @@ No PC, phone or companion app required.
 
 ---
 
+## Project status
+
+VitaFlix is a personal project. I built it for my own use, and as an Italian speaker I have mostly tested the Italian interface and the Italian providers (StreamingCommunity and Pluto TV IT).
+
+The other interface languages and providers have only been through the automated checks listed under [Testing status](#testing-status) and still need real-world testing. That is why this public release is numbered **0.1**. Expect rough edges outside the Italian setup.
+
+Bug reports and issues are very welcome. See [Reporting bugs](#reporting-bugs).
+
 ## Table of contents
 
+- [Project status](#project-status)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -33,6 +43,7 @@ No PC, phone or companion app required.
 - [Project structure](#project-structure)
 - [Testing status](#testing-status)
 - [Known limitations](#known-limitations)
+- [Reporting bugs](#reporting-bugs)
 - [Credits](#credits)
 - [License](#license)
 - [Disclaimer](#disclaimer)
@@ -68,6 +79,8 @@ No PC, phone or companion app required.
 5. Launch **VitaFlix** from the LiveArea. The title ID is `STRFLX001`.
 
 Installing a newer `.vpk` the same way updates the existing installation.
+
+Release 0.1 is distributed as `VitaFlix-0.6.vpk`. The file name keeps the internal build number.
 
 ## Getting started
 
@@ -226,20 +239,32 @@ The scripted UI capture is enabled by the `UI_TEST` define and is not included i
 
 | Area | Method | Result |
 | --- | --- | --- |
+| Italian interface and Italian providers | Everyday use by the author | Tested |
 | Installation, startup and UI | [Vita3K](https://vita3k.org/) emulator | Passed; screenshots in [`tests/screens`](tests/screens) |
 | Language and provider selection | Vita3K, all six UI languages | Passed; see [`tests/languages.txt`](tests/languages.txt) |
 | Unit tests | Test driver `sfvita/src/unit.cpp` | Passed; see [`tests/unit.txt`](tests/unit.txt) |
 | Stream decoding | Desktop build of the provider and media code | Passed for the samples in [`tests/playback.txt`](tests/playback.txt) |
-| Physical hardware | — | **Not yet tested** |
+| Other interface languages and providers | Everyday use | **Not yet tested** |
 
-Network decoding was tested on a desktop build because the emulator could not resolve remote hosts. Reports from real hardware are very welcome. Please open an issue with your firmware version and results.
+The stream decoding checks used a desktop build because the emulator could not resolve remote hosts. If you use VitaFlix in another language or with another provider, please share your results in an issue.
 
 ## Known limitations
 
 - Maximum resolution is 1280 × 720. Only HTTPS HLS streams with H.264 video are supported.
 - Live channel lists change over time, and some channels may fail to open or have no audio.
 - Some content may be unavailable in your region.
-- The app has not yet been verified on physical PS Vita hardware.
+- Interface languages other than Italian, and providers outside the Italian group, have not yet been tested in everyday use.
+
+## Reporting bugs
+
+Bug reports, issues and feedback are welcome, especially for the languages and providers I could not test myself. Please open an issue on the [issue tracker](https://github.com/SancioPanza88/VitaFlix/issues) and include as much of the following as you can:
+
+- the interface language and the provider you were using
+- the title or channel, what you expected and what happened instead
+- your homebrew setup and firmware version
+- a photo or screenshot of the problem
+
+For playback problems, press **SELECT** in the player to show the video statistics and include them in the report.
 
 ## Credits
 
