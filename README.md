@@ -1,41 +1,265 @@
-# VitaFlix 0.6
+<div align="center">
 
-Open **VitaFlix-0.6.vpk** in VitaShell to install or update STRFLX001. The app uses the Vita's Wi-Fi connection. No computer or companion app is needed for playback.
+<img src="sfvita/assets/icon0.png" alt="VitaFlix icon" width="96" height="96">
 
-![Provider selection on PS Vita](tests/screens/providers-it.png)
+# VitaFlix
 
-## First launch
+**A native streaming client for the PlayStation Vita.**
 
-The menus follow the console language at startup. Italian, English, Spanish, French, German and Polish are supported. Other system languages use English. A change of language opens the provider picker on the next launch. Without a matching provider the initial selection uses English.
+Browse films, series and live TV and play them directly on the console over Wi-Fi.
+No PC, phone or companion app required.
 
-Use **L / R** to change the language filter and **X** to choose a provider. Tap a star or press **Square** to save a provider. **Triangle** in this screen switches between favorites and the full list. **Circle** from Home opens the picker again.
+![Platform](https://img.shields.io/badge/platform-PS%20Vita-0b6fb0)
+![Version](https://img.shields.io/badge/version-0.6-4fe0c4)
+![License](https://img.shields.io/badge/license-Apache--2.0-blue)
+![Languages](https://img.shields.io/badge/UI-IT%20%C2%B7%20EN%20%C2%B7%20ES%20%C2%B7%20FR%20%C2%B7%20DE%20%C2%B7%20PL-lightgrey)
 
-**START** opens playback settings. The default resolution is 480p and the startup buffer target is 10 seconds. For slow networks try 360p and 18 seconds. Tap the timeline or use left and right to seek in an on-demand video. Live broadcasts may have no seekable timeline.
+<img src="tests/screens/home.png" alt="VitaFlix home screen" width="720">
+
+</div>
+
+---
+
+## Table of contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Getting started](#getting-started)
+- [Controls](#controls)
+- [Settings](#settings)
+- [Providers](#providers)
+- [Building from source](#building-from-source)
+- [Project structure](#project-structure)
+- [Testing status](#testing-status)
+- [Known limitations](#known-limitations)
+- [Credits](#credits)
+- [License](#license)
+- [Disclaimer](#disclaimer)
+
+## Features
+
+- **Native Vita application.** Written in C/C++ with VitaSDK. It runs standalone on the console with no streaming server on another device.
+- **Films, series and live TV.** Home, Films, TV Series, Search and Favorites tabs, with season and episode browsing for series.
+- **Hardware-accelerated playback.** H.264 is decoded by the Vita's AVC decoder. HTTPS HLS streams up to 1280 × 720 are supported, with AAC, AC-3, E-AC-3 and MP3 audio.
+- **13 providers in 5 language groups.** Providers are grouped by language, as in the Android app, and can be starred as favorites.
+- **Localized interface.** The UI is available in Italian, English, Spanish, French, German and Polish and follows the console's system language.
+- **Touch and button input.** Every screen works with the buttons. Touch can be used to tap stars and to seek on the playback timeline.
+- **Tunable streaming.** Preferred resolution (360p, 480p or 720p) and startup buffer (5, 10 or 18 seconds) can be set for slower networks.
+- **Custom LiveArea.** Original icon, gate and background artwork.
+
+## Requirements
+
+- A PlayStation Vita with homebrew enabled (for example HENkaku, h-encore² or Ensō)
+- [VitaShell](https://github.com/TheOfficialFloW/VitaShell) to install the package
+- A Wi-Fi connection
+
+## Installation
+
+1. Download [`VitaFlix-0.6.vpk`](VitaFlix-0.6.vpk) from this repository.
+2. *(Optional)* Verify the file. Its SHA-256 checksum is:
+
+   ```
+   cd598b18ba4222af1fd1b8fe39b4f4136a5f126b67c33d4d0469c924324375be  VitaFlix-0.6.vpk
+   ```
+
+3. Copy the file to the Vita, for example over USB or FTP with VitaShell.
+4. Open the file in VitaShell and confirm the installation.
+5. Launch **VitaFlix** from the LiveArea. The title ID is `STRFLX001`.
+
+Installing a newer `.vpk` the same way updates the existing installation.
+
+## Getting started
+
+On first launch, VitaFlix picks the interface language from the console's system language. Unsupported languages fall back to English. It then opens the **provider picker** with the providers for that language. If none match, it uses the English group.
+
+<div align="center">
+<img src="tests/screens/providers-it.png" alt="Provider picker" width="640">
+</div>
+
+1. Use **L / R** to change the language filter.
+2. Press **✕** to choose a provider.
+3. Press **□** or tap the star to add a provider to your favorites.
+
+If the system language changes, the provider picker opens again on the next launch.
+
+## Controls
+
+### Browsing
+
+| Button | Action |
+| --- | --- |
+| **L / R** | Switch tabs (Home, Films, TV Series, Search, Favorites) |
+| **D-pad** | Move the selection |
+| **✕** | Open the selected title or its episodes |
+| **□** | Add or remove a favorite |
+| **△** | Search |
+| **○** | Open the provider picker |
+| **SELECT** | Refresh the catalog |
+| **START** | Open settings |
+
+### Provider picker
+
+| Button | Action |
+| --- | --- |
+| **L / R** | Change the language filter |
+| **✕** | Select the provider |
+| **□** / tap the star | Add or remove a favorite |
+| **△** | Toggle between favorites and the full list |
+| **○** | Back |
+
+### Playback
+
+| Button | Action |
+| --- | --- |
+| **✕** | Pause, resume, or retry after an error |
+| **← / →** or tap the timeline | Seek (on-demand video only) |
+| **SELECT** | Show or hide the video statistics |
+| **○** | Exit the player |
+
+Live broadcasts may have no seekable timeline.
+
+## Settings
+
+Press **START** on the home screen to open settings. Press **START** again to save and close.
+
+<div align="center">
+<img src="tests/screens/settings.png" alt="Settings screen" width="640">
+</div>
+
+| Setting | Options | Default |
+| --- | --- | --- |
+| Provider | Any available provider | Based on the system language |
+| Preferred quality | 360p, 480p, 720p | 480p |
+| Startup buffer | 5 s, 10 s, 18 s | 10 s |
+| Touch controls | On, Off | On |
+| Video statistics | On, Off | Off |
+
+> [!TIP]
+> On slow or unstable connections, use **360p** with an **18 s** startup buffer.
 
 ## Providers
 
-All entries come from [Streamflix Reborn](https://git.gay/streamflix-reborn2/streamflix) revision 114c10e0579dc9eecb6369e2a6061cc36c041a3a.
+All provider logic is adapted from [Streamflix Reborn](https://git.gay/streamflix-reborn2/streamflix), revision `114c10e0579dc9eecb6369e2a6061cc36c041a3a`.
 
-| Filter | Films and series | Live channels |
+| Language group | Films and series | Live TV |
 | --- | --- | --- |
 | Italiano | StreamingCommunity | Pluto TV IT |
 | English | StreamingCommunity (EN) | Pluto TV US, IPTV-All World |
 | Deutsch | Filmpalast | Pluto TV DE |
-| Español | — | Pluto TV ES, MX and AR, IPTV Spain |
+| Español | — | Pluto TV ES, Pluto TV MX, Pluto TV AR, IPTV Spain |
 | Français | FrenchStream | Pluto TV FR |
 
-A language filter groups the sources as in the Android app. The audio language of an individual stream can vary. Each source passed a video and PCM decoding sample on the host. A source may still have offline channels, regional restrictions or incompatible media. VitaFlix plays compatible HTTPS HLS streams up to 1280 × 720. The app contains a small cache of listings and no video files. Use content you are authorised to access.
+Language groups follow the Android app. The audio language of a single stream may differ from its group.
 
-## Source and build
+Every provider passed a video and PCM audio decoding check during development. Individual channels may still be offline, geo-restricted or use unsupported media. The app ships a small cache of catalog listings and contains no video files.
 
-On Linux with VitaSDK, SDL2, zlib and pthread installed, set VITASDK and run the following in the extracted directory.
+<details>
+<summary>Provider picker in all supported interface languages</summary>
+<br>
+<img src="tests/screens/languages.png" alt="Provider picker in six languages" width="800">
+</details>
 
-    bash build.sh
+## Building from source
 
-The rebuilt installer is written to sfvita/VitaFlix-0.6.vpk. The release entry point is sfvita/src/main.cpp. Registry and channel parsing are in registry.inc and channels.inc. Test drivers are separate. UI_TEST enables the scripted interface capture and is absent from the installer.
+### Prerequisites
 
-The dl directory includes FFmpeg 7.1.1 source and the dependency packages. To relink a modified FFmpeg build, edit the extracted FFmpeg tree and run the build again. ffbuild.sh configures the media libraries and the native client supplies the HTTPS protocol in src/https.c. See sfvita/assets/data/licenses for third-party notices. The optional artwork tools in vf/art are separate from the build.
+- Linux
+- [VitaSDK](https://vitasdk.org/), with the `VITASDK` environment variable set
+- The Vita ports of SDL2, zlib and pthread (installable with `vdpm`)
+- Standard tools: `bash`, `make`, `tar`, `xz` and `sha256sum`
 
-## Checks
+FFmpeg and the other dependencies (curl, Mbed TLS, libwebp, Zstandard) are bundled as source or prebuilt archives in `dl/`, so no other download is needed.
 
-The tests folder includes the interface captures and short playback logs. Vita3K was used to test installation, startup and the interface. Network decoding tests used the desktop build of the provider and media code because the emulator could not resolve the remote host. No physical Vita test was available.
+### Build
+
+```bash
+export VITASDK=/usr/local/vitasdk   # adjust to your installation
+bash build.sh
+```
+
+`build.sh` runs these steps:
+
+1. Checks the archives in `dl/` against `SHA256SUMS`.
+2. Unpacks curl, Mbed TLS, libwebp and Zstandard into `libs/`.
+3. Configures and cross-compiles a minimal FFmpeg 7.1.1 with `ffbuild.sh`.
+4. Compiles and links the application and packs the installer with `sfvita/build.sh`.
+
+The installer is written to **`sfvita/VitaFlix-0.6.vpk`**.
+
+### Modifying FFmpeg
+
+FFmpeg is built without its own network layer. The HTTPS protocol is provided by the native client in `sfvita/src/https.c`. To relink against a modified FFmpeg, edit the extracted `ffmpeg-7.1.1/` tree and run `build.sh` again.
+
+## Project structure
+
+```
+.
+├── build.sh              # Top-level build: verify, unpack, FFmpeg, app
+├── ffbuild.sh            # Minimal FFmpeg 7.1.1 configuration for the Vita
+├── SHA256SUMS            # Checksums for the archives in dl/
+├── VitaFlix-0.6.vpk      # Prebuilt installer
+├── dl/                   # FFmpeg source and dependency archives
+├── sfvita/
+│   ├── build.sh          # Application build and VPK packaging
+│   ├── vita.ld           # Linker script
+│   ├── src/
+│   │   ├── main.cpp      # Release entry point
+│   │   ├── registry.inc  # Provider registry
+│   │   ├── channels.inc  # Live channel parsing
+│   │   ├── providers.hpp # Catalog and episode flows ported from Streamflix
+│   │   ├── media.hpp     # Stream download, buffering and demuxing
+│   │   ├── output.hpp    # Audio output and hardware video decoding
+│   │   ├── play.hpp      # Player
+│   │   ├── https.c       # HTTPS protocol for FFmpeg
+│   │   ├── i18n.hpp      # Translations
+│   │   └── unit.cpp, test.cpp, sweep.cpp   # Test drivers (not in the release)
+│   ├── vendor/           # cJSON, stb_image, stb_truetype
+│   └── assets/           # LiveArea, fonts, CA bundle, cached listings, licenses
+├── tests/                # Screenshots, logs and test results
+└── vf/art/               # Artwork sources and render script (not part of the build)
+```
+
+The scripted UI capture is enabled by the `UI_TEST` define and is not included in release builds.
+
+## Testing status
+
+| Area | Method | Result |
+| --- | --- | --- |
+| Installation, startup and UI | [Vita3K](https://vita3k.org/) emulator | Passed; screenshots in [`tests/screens`](tests/screens) |
+| Language and provider selection | Vita3K, all six UI languages | Passed; see [`tests/languages.txt`](tests/languages.txt) |
+| Unit tests | Test driver `sfvita/src/unit.cpp` | Passed; see [`tests/unit.txt`](tests/unit.txt) |
+| Stream decoding | Desktop build of the provider and media code | Passed for the samples in [`tests/playback.txt`](tests/playback.txt) |
+| Physical hardware | — | **Not yet tested** |
+
+Network decoding was tested on a desktop build because the emulator could not resolve remote hosts. Reports from real hardware are very welcome. Please open an issue with your firmware version and results.
+
+## Known limitations
+
+- Maximum resolution is 1280 × 720. Only HTTPS HLS streams with H.264 video are supported.
+- Live channel lists change over time, and some channels may fail to open or have no audio.
+- Some content may be unavailable in your region.
+- The app has not yet been verified on physical PS Vita hardware.
+
+## Credits
+
+- **[Streamflix Reborn](https://git.gay/streamflix-reborn2/streamflix)**: original provider logic (Apache 2.0)
+- **[FFmpeg](https://ffmpeg.org/)** 7.1.1: demuxing and audio decoding (LGPL 2.1 or later)
+- **[SDL2](https://www.libsdl.org/)**, **[curl](https://curl.se/)**, **[Mbed TLS](https://www.trustedfirmware.org/projects/mbed-tls/)**, **[zlib](https://zlib.net/)**, **[Zstandard](https://facebook.github.io/zstd/)**, **[libwebp](https://chromium.googlesource.com/webm/libwebp)**
+- **[cJSON](https://github.com/DaveGamble/cJSON)** and **[stb](https://github.com/nothings/stb)**
+- **[Open Sans](https://fonts.google.com/specimen/Open+Sans)** by Google (Apache 2.0)
+- **[VitaSDK](https://vitasdk.org/)** and the PS Vita homebrew community
+
+The full third-party notices are in [`sfvita/assets/data/licenses`](sfvita/assets/data/licenses). For the launcher artwork, see [`vf/art/README.md`](vf/art/README.md).
+
+## License
+
+VitaFlix is released under the [Apache License 2.0](LICENSE).
+
+FFmpeg is used under the LGPL 2.1 or later. Its complete source, the build changes and the application source needed to relink it are included in this repository.
+
+## Disclaimer
+
+VitaFlix is an independent homebrew project. It is not affiliated with, endorsed by or sponsored by Sony Interactive Entertainment or any content provider listed above. "PlayStation" and "PS Vita" are trademarks of Sony Interactive Entertainment Inc.
+
+VitaFlix hosts no media. Catalog text and artwork belong to their respective owners. You are responsible for making sure that you have the right to access any content you play and that your use complies with the laws of your country.
