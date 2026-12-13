@@ -1,0 +1,44 @@
+name: Build VitaFlix PT-BR
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: vitasdk/vitasdk:latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install build dependencies
+        shell: sh
+        run: |
+          apk add --no-cache bash coreutils make gcc g++ xz perl git
+          export PATH="/usr/local/vitasdk/bin:$PATH"
+          arm-vita-eabi-gcc --version
+          if ! arm-vita-eabi-pkg-config --exists sdl2; then
+            git clone --depth 1 https://github.com/vitasdk/vdpm.git /tmp/vdpm
+            cd /tmp/vdpm
+            ./install-all.sh
+          fi
+      - name: Build
+        shell: bash
+        env:
+          VITASDK: /usr/local/vitasdk
+        run: |
+          bash build.sh
+          test -s sfvita/VitaFlix-0.6.1-PTBR.vpk
+          unzip -t sfvita/VitaFlix-0.6.1-PTBR.vpk
+          cd sfvita
+          sha256sum VitaFlix-0.6.1-PTBR.vpk > VitaFlix-0.6.1-PTBR.sha256
+      - name: Upload VPK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VitaFlix-0.6.1-PTBR
+          path: |
+            sfvita/VitaFlix-0.6.1-PTBR.vpk
+            sfvita/VitaFlix-0.6.1-PTBR.sha256
