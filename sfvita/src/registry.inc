@@ -1,6 +1,6 @@
 // Subset of Android Provider.kt validated with audio and video samples.
 enum Source { IT, EN, ES, FR, DE, LANG_COUNT, COUNT = 13 };
-constexpr int PL = 5; // UI locale only
+constexpr int PL = 5, PT_BR = 6; // UI locales only, not provider IDs
 const string classes[COUNT] = {
     "StreamingCommunity", "StreamingCommunity", "PlutoTvEs", "FrenchStream", "FilmPalast", "IptvOrg",
     "IptvSpain",          "PlutoTvMx",          "PlutoTvAr", "PlutoTvDe",    "PlutoTvFr",  "PlutoTvIt",
@@ -31,7 +31,7 @@ const unsigned char support[COUNT] = {3, 3, 2, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2};
 const string labels[COUNT] = {"Italiano", "English", "Español", "Français", "Deutsch",  "English", "Español",
                               "Español",  "Español", "Deutsch", "Français", "Italiano", "English"};
 string localeLabel(int lang) {
-    return lang == PL ? "Polski" : labels[lang];
+    return lang == PL ? "Polski" : lang == PT_BR ? "Português (Brasil)" : labels[lang];
 }
 int languageOf(int id) {
     for (int i = 0; i < LANG_COUNT; i++)

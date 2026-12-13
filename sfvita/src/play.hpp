@@ -242,12 +242,19 @@ struct Player {
             if (slot.ms < target)
                 return;
             auto dst = slot.p;
-            for (int a = 0; a < 3; a++)
-                for (int y = 0; y < (a ? h / 2 : h); y++) {
-                    int n = a ? w / 2 : w;
-                    memcpy(dst, f->data[a] + y * f->linesize[a], n);
-                    dst += n;
+            for (int a = 0; a < 3; a++) {
+                const int n = a ? w / 2 : w, rows = a ? h / 2 : h;
+                if (f->linesize[a] == n) {
+                    const size_t bytes = size_t(n) * rows;
+                    memcpy(dst, f->data[a], bytes);
+                    dst += bytes;
+                } else {
+                    for (int y = 0; y < rows; y++) {
+                        memcpy(dst, f->data[a] + y * f->linesize[a], n);
+                        dst += n;
+                    }
                 }
+            }
             commit(slot);
         };
         auto audio = [&](AVFrame *f) {
@@ -522,12 +529,12 @@ struct Player {
             }
         }
         if (stats || ((sound.failed || !hasAudio) && state == 2 && overlay)) {
-            string s = string(hardware ? "AVC Vita" : "Software") + "    " + rateText + "    " +
+            string s = tr(hardware ? "AVC Vita" : "Software") + "    " + rateText + "    " +
                        (sound.failed ? tr("Errore audio")
                         : !hasAudio  ? tr("Traccia assente")
-                                     : "Stereo 48 kHz");
+                                     : tr("Stereo 48 kHz"));
             if (aheadMs >= 0 && aheadMs < 1000000)
-                s += "    Buffer " + to_string(aheadMs.load() / 1000) + " s";
+                s += "    " + tr("Buffer") + " " + to_string(aheadMs.load() / 1000) + " s";
             int size = width(s, 16, 1);
             pill(932 - size - 22, 18, size + 26, 37, ink);
             text(945 - size - 22, 26, s, 16, aqua, 1);

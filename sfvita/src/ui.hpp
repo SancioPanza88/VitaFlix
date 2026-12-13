@@ -22,6 +22,10 @@ void image(SDL_Texture *t, int x, int y, int w, int h, bool crop = true) {
     if (!t)
         return;
     SDL_Rect r{x, y, w, h};
+    if (!crop) {
+        SDL_RenderCopy(renderer, t, nullptr, &r);
+        return;
+    }
     int a, b;
     SDL_QueryTexture(t, nullptr, nullptr, &a, &b);
     SDL_Rect s{0, 0, a, b};
@@ -115,7 +119,7 @@ int width(const string &s, int size, int b = 0) {
         w += fonts[b].width[glyph(s, i)];
     return w * size / 34;
 }
-void text(int x, int y, string s, int size, Col c = white, int b = 0, int limit = 920) {
+void text(int x, int y, const string &s, int size, Col c = white, int b = 0, int limit = 920) {
     auto &f = fonts[b];
     if (!f.t)
         return;

@@ -1,6 +1,12 @@
 #include "media.hpp"
 #include <cassert>
 int main() {
+    uiLanguage = PT_BR;
+    assert(tr("Film") == "Filmes" && tr("X   Pausa") == "X   Pausar");
+    assert(tr("Home") == "Início" && localeLabel(PT_BR) == "Português (Brasil)");
+    uiLanguage = 99;
+    assert(tr("Film") == "Film");
+    uiLanguage = 0;
     set<string> storage;
     for (int id = 0; id < COUNT; id++) {
         assert(storage.insert(prefix(id)).second);

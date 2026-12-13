@@ -194,6 +194,7 @@ void navbar() {
     text(76, 15, "Vita", 25, white, 1);
     text(76 + width("Vita", 25, 1), 15, "Flix", 25, aqua, 1);
     int x = 199;
+    const int gap = uiLanguage == PT_BR ? 12 : 20;
     for (int i = 0; i < 5; i++) {
         if (!tabSupported(i))
             continue;
@@ -201,7 +202,7 @@ void navbar() {
         text(x, 21, tabs[i], 16, tab == i ? aqua : muted, 1);
         if (tab == i)
             box(x, 49, w, 3, aqua);
-        x += w + 20;
+        x += w + gap;
     }
     if (loading && !verify)
         box(235, 59, (SDL_GetTicks() / 8) % 470, 2, aqua);
@@ -545,7 +546,7 @@ int main(int argc, char **argv) {
     fonts[1].init("Bold");
     logo = picture(load(assets + "icon.png"));
     systemLocale();
-    tabs[0] = "Home";
+    tabs[0] = tr("Home");
     tabs[1] = tr("Film");
     tabs[2] = tr("Serie TV");
     tabs[3] = tr("Cerca");

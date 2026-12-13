@@ -118,7 +118,7 @@ void touchAction(int x, int y, int dx, int dy) {
                     openTab(i);
                 return;
             }
-            left += w + 20;
+            left += w + (uiLanguage == PT_BR ? 12 : 20);
         }
         return;
     }

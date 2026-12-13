@@ -2,10 +2,10 @@
 #include <psp2/apputil.h>
 #include <psp2/system_param.h>
 int defaultProvider() {
-    return uiLanguage == PL ? EN : uiLanguage;
+    return (uiLanguage == PL || uiLanguage == PT_BR) ? EN : uiLanguage;
 }
 string systemCode() {
-    return uiLanguage == PL ? "pl" : codes[uiLanguage];
+    return uiLanguage == PL ? "pl" : uiLanguage == PT_BR ? "pt-BR" : codes[uiLanguage];
 }
 bool firstChoice = true;
 bool appUtilOwned = false;
@@ -25,6 +25,9 @@ void systemLocale() {
         break;
     case SCE_SYSTEM_PARAM_LANG_GERMAN:
         uiLanguage = DE;
+        break;
+    case SCE_SYSTEM_PARAM_LANG_PORTUGUESE_BR:
+        uiLanguage = PT_BR;
         break;
     case SCE_SYSTEM_PARAM_LANG_POLISH:
         uiLanguage = PL;
