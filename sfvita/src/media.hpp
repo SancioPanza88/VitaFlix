@@ -1,0 +1,465 @@
+#pragma once
+#include "common.hpp"
+#include <climits>
+extern "C" {
+#include <libavformat/avformat.h>
+#include <libavcodec/avcodec.h>
+#include <libswresample/swresample.h>
+#include <libavutil/opt.h>
+}
+atomic<bool> cancelled{false};
+// Download compressed HLS segments independently from the decoder. Each
+// track has its own cursor so separate audio cannot evict the video queue.
+atomic<int> aheadMs{-1};
+atomic<int> nextCount{0};
+int bufferGoal = 10000;
+struct Download {
+    struct Segment {
+        string url;
+        int ms;
+    };
+    struct Track {
+        vector<Segment> segs;
+        int pos = -1;
+    };
+    struct Worker {
+        Download *owner = nullptr;
+        Thread thread = nullptr;
+        string url;
+        atomic<bool> stop{false};
+    };
+    Worker workers[2];
+    Mutex m;
+    atomic<bool> quit{false};
+    Stream stream;
+    vector<Track> tracks;
+    map<string, pair<int, int>> keys;
+    map<string, string> ready;
+    set<string> failed;
+    size_t bytes = 0;
+    int hits = 0, misses = 0, parallel = 0;
+    static constexpr unsigned limit = 18u << 20;
+    void init(const Stream &s) {
+        stream = s;
+        m.init();
+        aheadMs = -1;
+        nextCount = 0;
+        for (auto &w : workers) {
+            w.owner = this;
+            w.thread = launch(
+                [](void *x) {
+                    auto &job = *(Worker *)x;
+                    job.owner->loop(job);
+                    return 0;
+                },
+                &w, "HLS");
+            if (w.thread)
+                parallel++;
+        }
+    }
+    string get(Client &c, const string &url, atomic<bool> *stop) {
+        if (verify) {
+            if (url.rfind("https://fixture.invalid/", 0) != 0)
+                return "";
+            string name = url.substr(24);
+            if (!key(name))
+                return "";
+            if (name.size() > 3 && name.substr(name.size() - 3) == ".ts") {
+                int delay = name == "check0.ts"   ? 180
+                            : name == "check1.ts" ? 6100
+                            : name == "check3.ts" ? 5600
+                                                  : 1700;
+                for (int t = 0; t < delay && !*stop; t += 20)
+                    sleepMS(20);
+            }
+            return load(save + name);
+        }
+        if (url == stream.url && !stream.manifest.empty())
+            return stream.manifest;
+        return c.get(url, stop, stream.referer, 12 << 20).data;
+    }
+    void index(const string &url, const string &text) {
+        Track t;
+        size_t i = 0;
+        int len = 0;
+        while (i < text.size() && t.segs.size() < 10000) {
+            auto end = text.find_first_of("\r\n", i);
+            auto line = text.substr(i, end - i);
+            if (line.compare(0, 8, "#EXTINF:") == 0)
+                len = int(1000 * min(120., max(.01, atof(line.c_str() + 8))));
+            if (!line.empty() && line[0] != '#' && len) {
+                auto link = absolute(url, line);
+                if (link.rfind("https://", 0) == 0)
+                    t.segs.push_back({move(link), len});
+                len = 0;
+            }
+            if (end == string::npos)
+                break;
+            i = end + 1;
+        }
+        if (t.segs.empty() || !parallel)
+            return;
+        Guard g(m);
+        if (tracks.size() >= 3 || keys.count(t.segs.front().url))
+            return;
+        int lane = tracks.size();
+        for (int n = 0; n < (int)t.segs.size(); n++)
+            keys[t.segs[n].url] = {lane, n};
+        tracks.push_back(move(t));
+    }
+    bool active(const string &url) {
+        for (auto &w : workers)
+            if (w.url == url)
+                return true;
+        return false;
+    }
+    bool wanted(const string &url) {
+        auto i = keys.find(url);
+        if (i == keys.end())
+            return false;
+        auto &t = tracks[i->second.first];
+        int n = i->second.second;
+        return t.pos >= 0 && n >= t.pos && n <= t.pos + 10;
+    }
+    void report() {
+        int minimum = INT_MAX, count = 0;
+        for (auto &t : tracks) {
+            if (t.pos < 0)
+                continue;
+            int n = t.pos + 1, ms = 0;
+            while (n < (int)t.segs.size() && ready.count(t.segs[n].url)) {
+                ms += t.segs[n++].ms;
+                count++;
+            }
+            if (n < (int)t.segs.size())
+                minimum = min(minimum, ms);
+        }
+        aheadMs = minimum;
+        nextCount = count;
+    }
+    void plan(Worker &w) {
+        if (bytes >= limit || ready.size() >= 14)
+            return;
+        int best = 50000;
+        for (auto &t : tracks) {
+            if (t.pos < 0)
+                continue;
+            int ms = 0;
+            for (int n = t.pos + 1;
+                 n < (int)t.segs.size() && n <= t.pos + 10 && ms < max(36000, bufferGoal * 2); n++) {
+                auto &s = t.segs[n];
+                if (ms < best && !ready.count(s.url) && !active(s.url) && !failed.count(s.url)) {
+                    best = ms;
+                    w.url = s.url;
+                    break;
+                }
+                ms += s.ms;
+            }
+        }
+        w.stop = false;
+    }
+    void loop(Worker &w) {
+        Client c(stream.language);
+        while (!quit && !cancelled) {
+            string url;
+            {
+                Guard g(m);
+                if (quit)
+                    break;
+                plan(w);
+                url = w.url;
+            }
+            if (url.empty()) {
+                sleepMS(30);
+                continue;
+            }
+            string data = get(c, url, &w.stop);
+            {
+                Guard g(m);
+                w.url.clear();
+                if (!w.stop && wanted(url)) {
+                    if (data.empty())
+                        failed.insert(url);
+                    else if (!ready.count(url) && (bytes + data.size() <= limit || ready.empty())) {
+                        bytes += data.size();
+                        ready.emplace(url, move(data));
+                    } else
+                        failed.insert(url);
+                }
+                report();
+            }
+        }
+    }
+    // Some hosts label HLS transport streams with a CDN-specific suffix.
+    // Normalize only media entries of a provider playlist, on the reader
+    // thread. Worker threads continue to use original, absolute HTTPS URLs.
+    map<string, string> transports;
+    void normalize(const string &url, string &text) {
+        if (stream.language != "de" && stream.language != "es" && stream.language != "fr" &&
+            stream.language != "pl")
+            return;
+        if (text.find("#EXT-X-BYTERANGE") != string::npos || text.find("#EXT-X-MAP") != string::npos ||
+            text.find("#EXT-X-KEY") != string::npos)
+            return;
+        size_t i = 0;
+        bool segment = false;
+        string out;
+        while (i < text.size()) {
+            auto end = text.find_first_of("\r\n", i);
+            string line = text.substr(i, end - i);
+            if (line.rfind("#EXTINF:", 0) == 0)
+                segment = true;
+            if (segment && !line.empty() && line[0] != '#') {
+                segment = false;
+                string remote = absolute(url, line);
+                string path = remote.substr(0, remote.find('?'));
+                auto dot = path.rfind('.');
+                string suffix = dot == string::npos ? "" : lower(path.substr(dot));
+                if ((suffix == ".woff2" || suffix == ".image") && !origin(remote).empty() &&
+                    transports.size() < 12000) {
+                    line = "https://transport.invalid/" + to_string(transports.size()) + ".ts";
+                    transports.emplace(line, move(remote));
+                }
+            }
+            if (!line.empty()) {
+                out += line;
+                out += '\n';
+            }
+            if (end == string::npos)
+                break;
+            i = end + 1;
+        }
+        text = move(out);
+    }
+    static bool transportPayload(string &s) {
+        // Only accept a sequence of synchronized 188-byte MPEG-TS packets.
+        // Discard any non-media prefix before handing packets to the demuxer.
+        for (size_t off = 0; off < 65536 && off + 188 * 7 <= s.size(); off++) {
+            if (s[off] != 0x47)
+                continue;
+            unsigned n = 0;
+            for (; n < 7; n++)
+                if (s[off + n * 188] != 0x47 || !(s[off + n * 188 + 3] & 0x30))
+                    break;
+            if (n == 7) {
+                s.erase(0, off);
+                return true;
+            }
+        }
+        return false;
+    }
+    string read(Client &c, const string &requestUrl) {
+        auto actual = transports.find(requestUrl);
+        const string &url = actual == transports.end() ? requestUrl : actual->second;
+        if (url.rfind("https://transport.invalid/", 0) == 0)
+            return {};
+        string data;
+        bool isSegment = false;
+        {
+            Guard g(m);
+            auto k = keys.find(url);
+            if (k != keys.end()) {
+                isSegment = true;
+                auto &t = tracks[k->second.first];
+                int old = t.pos;
+                t.pos = k->second.second;
+                if (old >= 0 && t.pos != old + 1)
+                    failed.clear();
+                for (auto it = ready.begin(); it != ready.end();) {
+                    if (!wanted(it->first)) {
+                        bytes -= it->second.size();
+                        it = ready.erase(it);
+                    } else
+                        ++it;
+                }
+                for (auto &w : workers)
+                    if (!w.url.empty() && !wanted(w.url))
+                        w.stop = true;
+                report();
+            }
+        }
+        if (isSegment) {
+            while (!cancelled) {
+                bool wait = false;
+                {
+                    Guard g(m);
+                    auto p = ready.find(url);
+                    if (p != ready.end()) {
+                        bytes -= p->second.size();
+                        data = move(p->second);
+                        ready.erase(p);
+                        hits++;
+                        report();
+                    } else
+                        wait = active(url);
+                }
+                if (!wait)
+                    break;
+                sleepMS(6);
+            }
+            if (data.empty())
+                misses++;
+        }
+        for (int n = 0; n < 2 && !cancelled && data.empty(); n++)
+            data = get(c, url, &cancelled);
+        if (actual != transports.end())
+            return transportPayload(data) ? move(data) : string();
+        if (data.compare(0, 7, "#EXTM3U") == 0 && data.find("#EXTINF:") != string::npos) {
+            if (data.find("#EXT-X-ENDLIST") != string::npos)
+                index(url, data);
+            normalize(url, data);
+        }
+        return data;
+    }
+    void close() {
+        quit = true;
+        {
+            Guard g(m);
+            for (auto &w : workers)
+                w.stop = true;
+        }
+        for (auto &w : workers)
+            join(w.thread);
+        m.destroy();
+    }
+};
+static Download *downloads = nullptr;
+static Client *mainClient = nullptr;
+extern "C" void *sc_read_url(const char *u, const unsigned char **p, int *n) {
+    if (cancelled)
+        return nullptr;
+    auto data = downloads->read(*mainClient, u);
+    if (data.empty())
+        return nullptr;
+    auto s = new string(move(data));
+    *p = (const unsigned char *)s->data();
+    *n = int(s->size());
+    return s;
+}
+extern "C" void sc_release(void *p) {
+    delete (string *)p;
+}
+struct Media {
+    Download cache;
+    AVFormatContext *f = nullptr;
+    int vi = -1, ai = -1;
+    AVCodecContext *video = nullptr, *audio = nullptr;
+    SwrContext *swr = nullptr;
+    AVFrame *frame = av_frame_alloc();
+    AVPacket *pkt = av_packet_alloc();
+    int rate = 0, fmt = -1, channels = 0;
+    ~Media() {
+        av_packet_free(&pkt);
+        av_frame_free(&frame);
+        swr_free(&swr);
+        avcodec_free_context(&video);
+        avcodec_free_context(&audio);
+        avformat_close_input(&f);
+        if (downloads == &cache) {
+            cache.close();
+            downloads = nullptr;
+            mainClient = nullptr;
+        }
+    }
+    AVCodecContext *decoder(int i) {
+        if (i < 0)
+            return nullptr;
+        auto par = f->streams[i]->codecpar;
+        auto d = avcodec_find_decoder(par->codec_id);
+        if (!d)
+            return nullptr;
+        auto c = avcodec_alloc_context3(d);
+        if (!c)
+            return nullptr;
+        avcodec_parameters_to_context(c, par);
+        c->thread_count = 1;
+        c->skip_loop_filter = AVDISCARD_ALL;
+        if (avcodec_open2(c, d, nullptr) < 0)
+            avcodec_free_context(&c);
+        return c;
+    }
+    bool open(Client &cli, const Stream &s) {
+        av_log_set_level(AV_LOG_QUIET);
+        mainClient = &cli;
+        downloads = &cache;
+        cache.init(s);
+        f = avformat_alloc_context();
+        if (!f)
+            return false;
+        f->interrupt_callback.callback = [](void *) -> int { return cancelled.load(); };
+        f->probesize = 1300000;
+        f->max_analyze_duration = 2200000;
+        AVDictionary *o = nullptr;
+        for (auto k : {"http_multiple", "http_persistent", "http_seekable"})
+            av_dict_set(&o, k, "0", 0);
+        av_dict_set(&o, "protocol_whitelist", "crypto,https", 0);
+        int ret = avformat_open_input(&f, s.url.c_str(), av_find_input_format("hls"), &o);
+        av_dict_free(&o);
+        if (ret < 0 || avformat_find_stream_info(f, nullptr) < 0)
+            return false;
+        vi = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        int priority = -1;
+        for (unsigned i = 0; i < f->nb_streams; i++) {
+            auto st = f->streams[i];
+            auto lang = av_dict_get(st->metadata, "language", nullptr, 0);
+            if (st->codecpar->codec_type != AVMEDIA_TYPE_AUDIO ||
+                !avcodec_find_decoder(st->codecpar->codec_id))
+                continue;
+            string l = lang ? lang->value : "";
+            int score = (audioMatch(l, s.language) ? 8 : 0) +
+                        ((st->disposition & AV_DISPOSITION_DEFAULT) ? 2 : 0) +
+                        (st->codecpar->codec_id == AV_CODEC_ID_AAC);
+            if (score > priority) {
+                priority = score;
+                ai = i;
+            }
+        }
+        video = decoder(vi);
+        audio = decoder(ai);
+        if (!video || video->width > 1280 || video->height > 720)
+            return false;
+        if (audio)
+            logmsg("Traccia " + to_string(ai) + " " + avcodec_get_name(audio->codec_id));
+        return true;
+    }
+    // Build the resampler from the first decoded frame. Some HLS programs
+    // advertise a missing or provisional channel layout while probing.
+    int convert(AVFrame *fr, uint8_t *out, int limit) {
+        int hz = fr->sample_rate ? fr->sample_rate : audio->sample_rate, ch = fr->ch_layout.nb_channels;
+        if (ch <= 0 || hz < 8000 || hz > 192000)
+            return -1;
+        if (!swr || hz != rate || fmt != fr->format || channels != ch) {
+            swr_free(&swr);
+            AVChannelLayout src = {}, stereo = AV_CHANNEL_LAYOUT_STEREO;
+            if (fr->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
+                av_channel_layout_default(&src, ch);
+            else
+                av_channel_layout_copy(&src, &fr->ch_layout);
+            int r = swr_alloc_set_opts2(&swr, &stereo, AV_SAMPLE_FMT_S16, 48000, &src,
+                                        (AVSampleFormat)fr->format, hz, 0, nullptr);
+            av_channel_layout_uninit(&src);
+            if (r < 0 || !swr || swr_init(swr) < 0) {
+                swr_free(&swr);
+                return -1;
+            }
+            rate = hz;
+            fmt = fr->format;
+            channels = ch;
+            logmsg("PCM " + to_string(ch) + "ch " + to_string(hz) + " Hz -> stereo 48000 Hz");
+        }
+        return swr_convert(swr, &out, limit, (const uint8_t **)fr->extended_data, fr->nb_samples);
+    }
+    int timeMs(int i, int64_t pts) {
+        return pts == AV_NOPTS_VALUE ? 0
+                                     : int(av_rescale_q(pts, f->streams[i]->time_base, {1, 1000}) -
+                                           (f->start_time == AV_NOPTS_VALUE ? 0 : f->start_time / 1000));
+    }
+    template <class Fn> void decode(AVCodecContext *c, AVPacket *pk, Fn fn) {
+        if (!c || avcodec_send_packet(c, pk) < 0)
+            return;
+        while (!cancelled && avcodec_receive_frame(c, frame) >= 0) {
+            fn(frame);
+            av_frame_unref(frame);
+        }
+    }
+};

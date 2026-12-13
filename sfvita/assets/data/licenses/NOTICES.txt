@@ -1,0 +1,13 @@
+VitaFlix 0.6
+Native Vita client adapting provider logic from Streamflix Reborn, Apache 2.0.
+https://git.gay/streamflix-reborn2/streamflix
+The VitaFlix artwork is new. Catalog text and artwork belong
+to their respective owners. No films or episodes are included.
+
+FFmpeg 7.1.1 libraries are used under LGPL 2.1 or later. Their complete
+source, build changes, Vita HTTPS adapter and the application source needed
+to relink them are supplied in the companion source archive.
+https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
+Open Sans by Google, Apache 2.0. Mbed TLS 3.6.5, Apache 2.0.
+Mozilla CA certificate bundle via https://curl.se/docs/caextract.html, MPL 2.0.
+Additional notices cover SDL2, curl, zlib, Zstandard, libwebp, cJSON and stb_image.

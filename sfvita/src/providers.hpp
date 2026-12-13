@@ -1,0 +1,443 @@
+#pragma once
+#include "provider.hpp"
+// Native versions of the catalogue and episode flows from Streamflix for Android.
+namespace SC {
+#include "registry.inc"
+struct Feed {
+    int src = 0, tab = 0, pg = 1, season = -1;
+    string q;
+    Title show;
+    string address(bool alsoTV = false) const {
+        if (liveSource(src))
+            return roots[src];
+        const string &base = roots[src];
+        string p = to_string(pg), text = escape(q);
+        bool tv = alsoTV || tab == 2;
+        if (show.id) {
+            if (src <= EN)
+                return details(show, season, codes[src]);
+            if (src == FR)
+                return base + "/engine/ajax/sx.php?id=" + to_string(show.id);
+            return show.slug;
+        }
+        if (src <= EN)
+            return catalog(tab, pg, q, codes[src]);
+        if (src == FR)
+            return base + (tab == 3 ? "/engine/ajax/search.php"
+                           : tv     ? "/s-tv/page/" + p
+                                    : "/films/page/" + p + "/");
+        if (src == DE)
+            return base +
+                   (tab == 3 ? "/search/title/" + text + "/"
+                    : tv     ? "/serien/view/page/"
+                             : "/movies/new/page/") +
+                   p;
+        return "";
+    }
+    string post() const {
+        return src == FR && tab == 3 && !show.id ? "query=" + escape(q) + "&page=" + to_string(pg) : "";
+    }
+};
+string lower(string a) {
+    for (auto &c : a)
+        c = tolower((unsigned char)c);
+    return a;
+}
+string plain(const string &x) {
+    string s;
+    bool tag = false;
+    for (char c : x) {
+        if (c == '<')
+            tag = true;
+        else if (c == '>')
+            tag = false;
+        else if (!tag)
+            s += c;
+    }
+    s = clean(s);
+    auto i = s.find_first_not_of(" ");
+    return i == string::npos ? "" : s.substr(i, s.find_last_not_of(' ') - i + 1);
+}
+string attr(const string &x, string key, size_t start = 0) {
+    auto end = x.find('>', start);
+    auto i = x.find(" " + key + "=", start);
+    if (i == string::npos || i >= end)
+        return "";
+    i += key.size() + 2;
+    if (i >= x.size() || (x[i] != '\'' && x[i] != '"'))
+        return "";
+    return entity(quoted(x, i));
+}
+string txt(const string &b, const string &marker, const string &end = "<") {
+    auto a = b.find(marker);
+    if (a == string::npos)
+        return "";
+    return plain(part(b, ">", end, a));
+}
+template <typename F> void blocks(const string &s, const string &marker, F add) {
+    for (size_t a = s.find(marker); a != string::npos;) {
+        size_t b = s.find(marker, a + marker.size());
+        add(s.substr(a, min(size_t(100000), b - a)));
+        a = b;
+    }
+}
+int numberAt(const string &s, const string &marker) {
+    auto a = s.find(marker);
+    if (a == string::npos)
+        return 0;
+    a += marker.size();
+    if (a >= s.size() || !isdigit((unsigned char)s[a]))
+        return 0;
+    return atoi(s.substr(a, 9).c_str());
+}
+int stableID(const string &s) {
+    uint32_t h = 2166136261u;
+    for (unsigned char c : s)
+        h = (h ^ c) * 16777619;
+    return int(h & 0x7fffffff) | 1;
+}
+bool valid(const Title &t) {
+    return t.id > 0 && !t.name.empty() &&
+           (t.src <= EN ? key(t.slug)
+                        : (liveSource(t.src) ? key(t.slug) : origin(t.slug) == origin(roots[t.src])));
+}
+void append(Page &p, Title t) {
+    if (!valid(t) || p.list.size() >= 160)
+        return;
+    for (auto &k : p.list)
+        if (k.id == t.id && k.tv == t.tv)
+            return;
+    p.list.push_back(move(t));
+}
+bool deEpisode(const string &name, int &s, int &e, size_t &cut) {
+    auto n = lower(name);
+    for (auto i = n.rfind('s'); i != string::npos && i > 0; i = n.rfind('s', i - 1)) {
+        if (sscanf(n.c_str() + i, "s%3de%4d", &s, &e) == 2) {
+            cut = i;
+            return true;
+        }
+    }
+    return false;
+}
+Page listings(const Feed &f, const string &html) {
+    if (f.src <= EN) {
+        auto p = parse(html, codes[f.src]);
+        for (auto &t : p.list) {
+            t.src = f.src;
+            t.sub = t.sub && f.src == IT;
+        }
+        return p;
+    }
+    Page p;
+    const auto &root = roots[f.src];
+    auto poster = [&](Title &t, const string &b, size_t off = 0) {
+        auto i = b.find("<img", off);
+        auto img = attr(b, "src", i);
+        if (img.empty())
+            img = attr(b, "data-src", i);
+        t.poster = absolute(root + "/", img);
+        if (t.name.empty())
+            t.name = attr(b, "alt", i);
+    };
+    if (f.src == FR) {
+        bool search = f.tab == 3;
+        blocks(html, search ? "class=\"search-item" : "class=\"short-in", [&](const string &b) {
+            Title t;
+            t.src = FR;
+            t.id = numberAt(b, "newsid=");
+            if (!t.id && search) {
+                auto a = part(b, "onclick=\"", "\"");
+                auto i = a.find('/');
+                if (i != string::npos)
+                    t.id = atoi(a.c_str() + i + 1);
+            }
+            t.slug = root + "/index.php?newsid=" + to_string(t.id);
+            t.name = txt(b, search ? "class=\"search-title" : "class=\"short-title");
+            t.date = txt(b, "class=\"short-year", "</div>");
+            t.plot = txt(b, "id=\"desc-", "</span>");
+            t.tv = f.tab == 2 || b.find("mli-eps") != string::npos || t.name.find("Saison ") != string::npos;
+            poster(t, b);
+            append(p, move(t));
+        });
+    } else if (f.src == DE) {
+        blocks(html, "<article class=\"liste", [&](string b) {
+            b.resize(min(b.size(), b.find("</article>")));
+            Title t;
+            t.src = DE;
+            auto a = b.find("<a ");
+            t.slug = absolute(root + "/", attr(b, "href", a));
+            t.name = attr(b, "title", a);
+            int s = 0, e = 0;
+            size_t cut = 0;
+            t.tv = deEpisode(t.name, s, e, cut);
+            if (t.tv)
+                t.name = plain(t.name.substr(0, cut));
+            else
+                t.tv = f.tab == 2;
+            t.id = stableID(t.tv ? t.name : t.slug);
+            auto im = b.find("cover-opacity");
+            if (im != string::npos)
+                poster(t, b, b.rfind("<img", im));
+            append(p, move(t));
+        });
+    }
+    return p;
+}
+Page episodesFor(const Feed &f, const string &body) {
+    if (f.src <= EN)
+        return parse(body, codes[f.src]);
+    Page p;
+    map<int, map<int, Episode>> all;
+    auto add = [&](int s, int e, string label, string plot = "", string url = "") {
+        if (s < 0 || s > 2000 || e < 1 || e > 10000 || (!url.empty() && origin(url) != roots[f.src]))
+            return;
+        all[s][e] = {e, e, label.empty() ? tr("Episodio ") + to_string(e) : label, plot, url};
+    };
+    if (f.src == FR) {
+        int s = max(1, numberAt(f.show.name, "Saison "));
+        J d = cJSON_Parse(body.c_str()), v;
+        for (auto group : {"vf", "vostfr", "vo"}) {
+            cJSON_ArrayForEach(v, prop(d, group)) {
+                if (!v->string || !v->child)
+                    continue;
+                auto j = prop(prop(d, "info"), v->string);
+                add(s, atoi(v->string), str(j, "title"), str(j, "synopsis"));
+            }
+        }
+        cJSON_Delete(d);
+    } else if (f.src == DE) {
+        blocks(body, "class=\"staffelWrapperLoop", [&](const string &b) {
+            blocks(b, "<a ", [&](const string &a) {
+                if (a.substr(0, a.find('>')).find("getStaffelStream") == string::npos)
+                    return;
+                auto u = absolute(roots[DE] + "/", attr(a, "href"));
+                int s, e;
+                size_t cut;
+                if (deEpisode(u, s, e, cut))
+                    add(s, e, "", "", u);
+            });
+        });
+    }
+    for (auto &it : all)
+        p.seasons.push_back(it.first);
+    if (!all.empty()) {
+        p.season = f.season >= 0 ? f.season : all.begin()->first;
+        for (auto &v : all[p.season])
+            p.episodes.push_back(move(v.second));
+    }
+    return p;
+}
+#include "channels.inc"
+Page fetch(Client &cli, const Feed &f, atomic<bool> *stop, int &status) {
+    if (liveSource(f.src))
+        return fetchChannels(cli, f, stop, status);
+    auto rep = cli.get(f.address(), stop, roots[f.src] + "/", 3200000, f.post());
+    status = rep.err ? -rep.err : rep.status;
+    if (rep.data.empty())
+        return {};
+    if (f.show.id)
+        return episodesFor(f, rep.data);
+    auto p = listings(f, rep.data);
+    if (f.tab == 0 && f.src > EN) {
+        if (!stop || !*stop) {
+            auto b = cli.get(f.address(true), stop, roots[f.src] + "/", 3200000);
+            Feed t = f;
+            if (!t.tab)
+                t.tab = 2;
+            auto tv = listings(t, b.data);
+            if (f.tab == 0) {
+                Page merged;
+                for (size_t i = 0; i < max(p.list.size(), tv.list.size()); i++) {
+                    if (i < p.list.size())
+                        append(merged, move(p.list[i]));
+                    if (i < tv.list.size())
+                        append(merged, move(tv.list[i]));
+                }
+                p = move(merged);
+            } else
+                for (auto &a : tv.list)
+                    append(p, move(a));
+        }
+    }
+    return p;
+}
+string field(const string &x, const char *k) {
+    auto d = cJSON_Parse(x.c_str());
+    auto s = str(d, k);
+    cJSON_Delete(d);
+    return s;
+}
+struct Resolver {
+    Client &c;
+    atomic<bool> *stop;
+    int target;
+    const Title &t;
+    const Episode &e;
+    int season;
+    Stream stream;
+    set<string> seen;
+    bool ended() const { return (stop && *stop) || !stream.url.empty(); }
+    bool playlist(string u, string ref) {
+        if (ended() || origin(u).empty() || !seen.insert(u).second)
+            return false;
+        auto rep = c.get(u, stop, ref, 1800000);
+        if (rep.data.compare(0, 7, "#EXTM3U"))
+            return false;
+        auto v = variant(rep.url, rep.data, target, codes[t.src]);
+        if (v.url.empty()) {
+            stream.error = tr("Nessuna qualità fino a 720p");
+            return false;
+        }
+        if (v.url == rep.url && v.manifest.empty())
+            v.manifest = move(rep.data);
+        v.language = codes[t.src];
+        v.referer = ref;
+        stream = move(v);
+        return true;
+    }
+    void host(string u, string ref) {
+        if (ended() || origin(u).empty())
+            return;
+        auto base = origin(u);
+        if (u.find(".m3u8") != string::npos) {
+            playlist(u, ref);
+            return;
+        }
+        if (seen.size() >= 10 || !seen.insert(u).second)
+            return;
+        if (base.find("vidara") != string::npos || base == "https://ano.cx" || base == "https://bufsao.com") {
+            auto path = u.substr(0, u.find('?'));
+            auto code = path.substr(path.rfind('/') + 1);
+            if (!key(code))
+                return;
+            auto data = c.get(base + "/api/stream", stop, u, 500000,
+                              "{\"filecode\":\"" + code + "\",\"device\":\"web\"}", true);
+            playlist(field(data.data, "streaming_url"), base + "/");
+            return;
+        }
+        if (base.find("vidzy") == string::npos && base.find("firestream") == string::npos)
+            return;
+        auto page = c.get(u, stop, ref, 1400000);
+        auto &x = page.data;
+        for (size_t a = 0; (a = x.find(".m3u8", a)) != string::npos && !ended(); a += 5) {
+            auto b = x.rfind("https://", a);
+            if (b == string::npos || a - b > 1800)
+                continue;
+            auto j = x.find_first_of(" \r\n\t'\"<>", b);
+            if (j >= a + 5 && j - b < 4096)
+                playlist(entity(x.substr(b, j - b)), u);
+        }
+    }
+    void french() {
+        auto url = roots[FR] + "/engine/ajax/" + (t.tv ? "sx" : "film_api") + ".php?id=" + to_string(t.id);
+        auto r = c.get(url, stop, t.slug);
+        J d = cJSON_Parse(r.data.c_str());
+        if (t.tv) {
+            for (auto l : {"vf", "vostfr", "vo"}) {
+                auto info = prop(prop(d, l), to_string(e.n).c_str());
+                for (auto player : {"vidzy", "vidara", "filmoon"})
+                    host(str(info, player), t.slug);
+            }
+        } else {
+            for (auto l : {"vff", "vfq", "default", "vostfr"})
+                for (auto player : {"vidzy", "vidara", "filmoon"})
+                    host(str(prop(prop(d, "players"), player), l), t.slug);
+        }
+        cJSON_Delete(d);
+    }
+    void links() {
+        string url = t.tv ? e.url : t.slug;
+        if (origin(url) != roots[t.src])
+            return;
+        auto r = c.get(url, stop);
+        if (r.status == 403) {
+            stream.error = tr("Provider non accessibile (403)");
+            return;
+        }
+        vector<string> links;
+        if (t.src == DE) {
+            blocks(r.data, "class=\"currentStreamLinks", [&](const string &x) {
+                blocks(x.substr(0, x.find("</ul>")), "<a ", [&](const string &a) {
+                    for (auto k : {"href", "data-player-url"}) {
+                        auto u = attr(a, k);
+                        if (u.find("vidara") != string::npos || u.find("firestream") != string::npos)
+                            links.push_back(u);
+                    }
+                });
+            });
+            stable_sort(links.begin(), links.end(), [](auto &a, auto &b) {
+                return (a.find("vidara") != string::npos) > (b.find("vidara") != string::npos);
+            });
+        }
+        for (auto &u : links) {
+            if (ended())
+                break;
+            host(absolute(url, u), url);
+        }
+    }
+    void live() {
+        string u;
+        auto r = c.get(roots[t.src], stop, "", 6500000);
+        playlistItems(t.src, r.data, "", 1, t.slug, u);
+        if (!u.empty() && playlist(u, "") && stream.manifest.find("#EXTINF:") != string::npos &&
+            !hasAny(stream.manifest, {"#EXT-X-ENDLIST"}))
+            stream.manifest.clear();
+    }
+    Stream run() {
+        if (t.src <= EN)
+            return resolve(c, t.id, e.id, stop, target, codes[t.src]);
+        stream.error = tr("Nessun flusso HLS compatibile");
+        if (liveSource(t.src))
+            live();
+        else if (t.src == FR)
+            french();
+        else
+            links();
+        return stream;
+    }
+};
+string encodeTitles(const vector<Title> &items) {
+    J doc = cJSON_CreateArray();
+    for (const auto &f : items) {
+        J v = cJSON_CreateObject();
+        cJSON_AddItemToArray(doc, v);
+        cJSON_AddNumberToObject(v, "id", f.id);
+        auto put = [&](const char *k, const string &s) { cJSON_AddStringToObject(v, k, s.c_str()); };
+        put("name", f.name);
+        put("slug", f.slug);
+        put("plot", f.plot);
+        put("poster", f.poster);
+        put("hero", f.hero);
+        put("date", f.date);
+        put("score", f.score);
+        cJSON_AddBoolToObject(v, "tv", f.tv);
+        cJSON_AddBoolToObject(v, "sub", f.sub);
+    }
+    auto data = cJSON_PrintUnformatted(doc);
+    string out = data ? data : "";
+    cJSON_free(data);
+    cJSON_Delete(doc);
+    return out;
+}
+Page decodeTitles(const string &raw, int src) {
+    Page p;
+    J doc = cJSON_Parse(raw.c_str()), v;
+    cJSON_ArrayForEach(v, doc) {
+        Title t{num(v, "id"),
+                str(v, "slug"),
+                str(v, "name"),
+                str(v, "plot"),
+                str(v, "date"),
+                str(v, "score"),
+                str(v, "poster"),
+                str(v, "hero"),
+                bool(num(v, "tv")),
+                bool(num(v, "sub")),
+                src};
+        if (valid(t))
+            p.list.push_back(move(t));
+    }
+    cJSON_Delete(doc);
+    return p;
+}
+} // namespace SC
