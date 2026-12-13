@@ -148,6 +148,9 @@ Press **START** on the home screen to open settings. Press **START** again to sa
 | Touch controls | On, Off | On |
 | Video statistics | On, Off | Off |
 
+> [!IMPORTANT]
+> **480p is the recommended quality** and the default. In my tests, 720p caused playback problems, so I suggest keeping 480p unless you want to experiment.
+
 > [!TIP]
 > On slow or unstable connections, use **360p** with an **18 s** startup buffer.
 
@@ -251,6 +254,7 @@ The stream decoding checks used a desktop build because the emulator could not r
 ## Known limitations
 
 - Maximum resolution is 1280 × 720. Only HTTPS HLS streams with H.264 video are supported.
+- 720p playback caused problems in my tests. 480p is the recommended setting.
 - Live channel lists change over time, and some channels may fail to open or have no audio.
 - Some content may be unavailable in your region.
 - Interface languages other than Italian, and providers outside the Italian group, have not yet been tested in everyday use.
