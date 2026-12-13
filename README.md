@@ -44,6 +44,18 @@ VitaFlix is a work in progress built for personal use. Everything has been teste
 
 If something doesn't work, [open a bug report](https://github.com/SancioPanza88/VitaFlix/issues/new/choose) and attach ux0:data/streamflix/vita.log. Copy the log with VitaShell before launching the app again, because it is replaced at every launch.
 
+## Troubleshooting
+
+**"DNS unavailable", "Provider unavailable" or nothing connects.** Some internet providers (common in the UK) block streaming sites at DNS level. Set a public DNS on the Vita:
+
+1. Open **Settings → Network → Wi-Fi Settings** and select your network.
+2. Choose **Advanced Settings** and set **DNS Settings** to **Manual**.
+3. Enter **1.1.1.1** as primary DNS and **8.8.8.8** as secondary, then save and restart VitaFlix.
+
+If it still fails, check whether other providers (for example Pluto TV) work, then open a bug report with the log.
+
+**Playback stutters.** Use 480p in settings, or 360p with an 18 s startup buffer on slow Wi-Fi.
+
 ## Changelog
 
 ### 0.2.1 (14 December 2026)
