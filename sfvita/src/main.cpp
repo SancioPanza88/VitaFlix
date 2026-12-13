@@ -4,7 +4,7 @@ extern "C" {
 unsigned _newlib_heap_size_user = 134 * 1024 * 1024;
 unsigned sceUserMainThreadStackSize = 2 * 1024 * 1024;
 }
-enum Mode { BROWSE, EPISODES, SEARCH, PLAY, SETTINGS, CHOOSER } mode = BROWSE, back = BROWSE;
+enum Mode { BROWSE, EPISODES, SEARCH, PLAY, SETTINGS, CHOOSER, EDIT_URL } mode = BROWSE, back = BROWSE;
 string tabs[5];
 const string cacheName[] = {"home", "film", "tv"};
 int tab = 0, pos = 0, which = 0, keypad = 0, pg = 1, loadingPage = 0;
@@ -19,7 +19,17 @@ void toast(string t) {
     until = SDL_GetTicks() + 3500;
 }
 int source = IT;
+int brCategory = 0;
+unsigned lastBrRefresh = 0;
+string brQuery() {
+    return tab == 3 ? queryText : brazilSource(source) ? brazilCategoryKeys[brCategory] : "";
+}
 #include "options.hpp"
+void requestPage(Feed feed) {
+    if (feed.src <= EN)
+        feed.scUrl = config.addressFor(feed.src);
+    request(feed.address(), feed);
+}
 bool saved(const Title &item) {
     for (auto &t : favorites)
         if (t.id == item.id && item.tv == t.tv)
@@ -70,11 +80,16 @@ void openTab(int t) {
         request("");
         return;
     }
-    if (tab < 3) {
+    if (tab < 3 && !(brazilSource(source) && brCategory)) {
         auto data = load(assets + prefix(source) + cacheName[tab] + ".json");
         page = source == IT ? parse(data) : decodeTitles(data, source);
+        if (brazilSource(source))
+            for (auto &item : page.list)
+                item.plot = tr(item.plot.c_str());
     }
-    requestPage({source, tab, 1, -1, queryText});
+    requestPage({source, tab, 1, -1, brQuery()});
+    if (brazilSource(source))
+        lastBrRefresh = SDL_GetTicks();
     loading = true;
 }
 void episodes(int season = -1) {
@@ -181,6 +196,7 @@ void play() {
     }
     requested.clear();
     player.item = t;
+    player.scUrl = t.src <= EN ? config.addressFor(t.src) : "";
     player.seasonNo = back == EPISODES ? show.season : 0;
     player.episodeItem = back == EPISODES ? show.episodes[which] : Episode{};
     player.quality = qualityOptions[config.quality];
@@ -201,7 +217,7 @@ void navbar() {
         text(x, 21, tabs[i], 16, tab == i ? aqua : muted, 1);
         if (tab == i)
             box(x, 49, w, 3, aqua);
-        x += w + 20;
+        x += w + (uiLanguage == PT_BR ? 12 : 20);
     }
     if (loading && !verify)
         box(235, 59, (SDL_GetTicks() / 8) % 470, 2, aqua);
@@ -260,7 +276,9 @@ void browse() {
     pill(186, 270, 183, 40, panel);
     text(198, 281, saved(t) ? tr("QUAD.   Rimuovi") : tr("QUAD.   Preferiti"), 14, white, 1);
     text(34, 326,
-         tab == 0   ? tr("In evidenza")
+         brazilSource(source) && (tab == 0 || tab == 2)
+             ? tr(brazilCategoryLabels[brCategory]) + "     " + tr("SELECT + frecce: categorie")
+         : tab == 0 ? tr("In evidenza")
          : tab == 3 ? tr("Risultati") + " / " + queryText
                     : tabs[tab],
          19, white, 1, 740);
@@ -351,6 +369,7 @@ void keyboard() {
     text(745, 468, tr("START   Cerca"), 16, ink, 1);
 }
 #include "picker.hpp"
+#include "url_editor.hpp"
 void input(unsigned k) {
     if (!k)
         return;
@@ -361,14 +380,19 @@ void input(unsigned k) {
         pickerInput(k, dx, dy, lr, x, o);
         return;
     }
+    if (mode == EDIT_URL) {
+        urlInput(k, dx, dy, lr);
+        return;
+    }
     if (mode == SETTINGS) {
-        if (o || (k & SCE_CTRL_START) || (optionRow == 5 && x)) {
+        if (o || (k & SCE_CTRL_START) || (optionRow == optionCount() && x)) {
             bool changed = config.provider != source;
             source = config.provider;
             if (!saveConfig())
                 toast(tr("Errore di salvataggio"));
             mode = BROWSE;
             if (changed) {
+                brCategory = 0;
                 {
                     Guard g(guardUI);
                     cancelArt = true;
@@ -384,8 +408,11 @@ void input(unsigned k) {
                 openTab(tab);
             return;
         }
-        optionRow = (optionRow + dy + 6) % 6;
-        if (!optionRow && (dx || x))
+        int n = optionCount() + 1;
+        optionRow = (optionRow + dy + n) % n;
+        if (urlRow(optionRow) && (x || dx))
+            editUrl();
+        else if (!optionRow && (dx || x))
             pickProvider();
         else if (dx || x)
             changeOption(dx ? dx : 1);
@@ -454,6 +481,11 @@ void input(unsigned k) {
             play();
         return;
     }
+    if (mode == BROWSE && brazilSource(source) && (tab == 0 || tab == 2) && dx && (k & SCE_CTRL_SELECT)) {
+        brCategory = (brCategory + brazilCategoryCount + dx) % brazilCategoryCount;
+        openTab(tab);
+        return;
+    }
     if (lr) {
         int dest = tab + lr;
         while (!tabSupported((dest + 5) % 5))
@@ -498,7 +530,7 @@ void input(unsigned k) {
     if (next >= int(page.list.size()) && (tab > 0 || liveSource(source)) && tab < 4 && !loading &&
         pg < (liveSource(source) ? 120 : 20)) {
         loadingPage = pg + 1;
-        requestPage({source, tab, loadingPage, -1, queryText});
+        requestPage({source, tab, loadingPage, -1, brQuery()});
         loading = true;
     }
     pos = max(0, min(next, int(page.list.size()) - 1));
@@ -520,7 +552,7 @@ int main(int argc, char **argv) {
     sceIoMkdir("ux0:data/streamflix", 0777);
     if (auto f = fopen((save + "vita.log").c_str(), "w"))
         fclose(f);
-    logmsg("Avvio 0.6 VitaFlix");
+    logmsg("Avvio 0.2.1 VitaFlix");
     scePowerSetArmClockFrequency(444);
     sceSysmoduleLoadModule(SCE_SYSMODULE_NET);
     SceNetInitParam np{malloc(2 << 20), 2 << 20, 0};
@@ -545,11 +577,12 @@ int main(int argc, char **argv) {
     fonts[1].init("Bold");
     logo = picture(load(assets + "icon.png"));
     systemLocale();
-    tabs[0] = "Home";
+    tabs[0] = tr("Home");
     tabs[1] = tr("Film");
     tabs[2] = tr("Serie TV");
     tabs[3] = tr("Cerca");
     tabs[4] = tr("Preferiti");
+    hasLocalList = !brParse(brRead(brPath("iptv.m3u")), BR_CUSTOM).empty();
     loadConfig();
     source = config.provider;
     loadStars();
@@ -583,6 +616,8 @@ int main(int argc, char **argv) {
             press = prev & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT | SCE_CTRL_UP | SCE_CTRL_DOWN);
             repeat = now + 135;
         }
+        if ((press & (SCE_CTRL_LEFT | SCE_CTRL_RIGHT)) && (pad.buttons & SCE_CTRL_SELECT))
+            press |= SCE_CTRL_SELECT;
         input(press);
         pollTouch();
         if (mode == PLAY) {
@@ -594,6 +629,12 @@ int main(int argc, char **argv) {
             continue;
         }
         receiveAnswers();
+        if (mode == BROWSE && brazilSource(source) && (tab == 0 || tab == 2) && !loading && pg == 1 &&
+            now >= lastBrRefresh && now - lastBrRefresh >= 15u * 60u * 1000u) {
+            lastBrRefresh = now;
+            requestPage({source, tab, 1, -1, brQuery()});
+            loading = true;
+        }
         SDL_SetRenderDrawColor(renderer, 9, 13, 20, 255);
         SDL_RenderClear(renderer);
         if (mode == CHOOSER)
@@ -604,6 +645,8 @@ int main(int argc, char **argv) {
             episodeView();
         else if (mode == SETTINGS)
             optionsView();
+        else if (mode == EDIT_URL)
+            urlView();
         else
             keyboard();
         if (until > now) {
@@ -646,10 +689,7 @@ int main(int argc, char **argv) {
             shot(3);
             touchAction(857, 27, 0, 0);
         }
-        if (frames == 20) {
-            shot(4);
-            exiting = true;
-        }
+#include "ui_checks.inc"
 #endif
         sleepMS(8);
     }

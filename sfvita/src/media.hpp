@@ -12,6 +12,7 @@ atomic<bool> cancelled{false};
 // track has its own cursor so separate audio cannot evict the video queue.
 atomic<int> aheadMs{-1};
 atomic<int> nextCount{0};
+atomic<bool> cacheFull{false};
 int bufferGoal = 10000;
 struct Download {
     struct Segment {
@@ -28,7 +29,7 @@ struct Download {
         string url;
         atomic<bool> stop{false};
     };
-    Worker workers[2];
+    Worker workers[3];
     Mutex m;
     atomic<bool> quit{false};
     Stream stream;
@@ -38,13 +39,21 @@ struct Download {
     set<string> failed;
     size_t bytes = 0;
     int hits = 0, misses = 0, parallel = 0;
-    static constexpr unsigned limit = 18u << 20;
+    static constexpr unsigned limit = 20u << 20;
+    static constexpr int lookahead = 14;
+    static constexpr size_t maxReady = 24;
+    // Keep an extra connection for HD. A separate audio track otherwise
+    // competes with the next H.264 segment for one of just two workers.
+    bool hd = false;
     void init(const Stream &s) {
         stream = s;
         m.init();
         aheadMs = -1;
         nextCount = 0;
+        cacheFull = false;
         for (auto &w : workers) {
+            if (!hd && parallel >= 2)
+                break;
             w.owner = this;
             w.thread = launch(
                 [](void *x) {
@@ -119,7 +128,7 @@ struct Download {
             return false;
         auto &t = tracks[i->second.first];
         int n = i->second.second;
-        return t.pos >= 0 && n >= t.pos && n <= t.pos + 10;
+        return t.pos >= 0 && n >= t.pos && n <= t.pos + lookahead;
     }
     void report() {
         int minimum = INT_MAX, count = 0;
@@ -136,17 +145,19 @@ struct Download {
         }
         aheadMs = minimum;
         nextCount = count;
+        cacheFull = bytes >= limit * 9 / 10 || ready.size() >= maxReady;
     }
     void plan(Worker &w) {
-        if (bytes >= limit || ready.size() >= 14)
+        if (bytes >= limit || ready.size() >= maxReady)
             return;
-        int best = 50000;
+        int best = 60000;
         for (auto &t : tracks) {
             if (t.pos < 0)
                 continue;
             int ms = 0;
-            for (int n = t.pos + 1;
-                 n < (int)t.segs.size() && n <= t.pos + 10 && ms < max(36000, bufferGoal * 2); n++) {
+            for (int n = t.pos + 1; n < (int)t.segs.size() && n <= t.pos + lookahead &&
+                                    ms < max(hd ? 44000 : 36000, bufferGoal * 2);
+                 n++) {
                 auto &s = t.segs[n];
                 if (ms < best && !ready.count(s.url) && !active(s.url) && !failed.count(s.url)) {
                     best = ms;
@@ -174,6 +185,11 @@ struct Download {
                 continue;
             }
             string data = get(c, url, &w.stop);
+            if (data.empty() && !w.stop && !quit && !cancelled) {
+                sleepMS(90);
+                if (!w.stop && !quit && !cancelled)
+                    data = get(c, url, &w.stop);
+            }
             {
                 Guard g(m);
                 w.url.clear();
@@ -305,7 +321,7 @@ struct Download {
         if (actual != transports.end())
             return transportPayload(data) ? move(data) : string();
         if (data.compare(0, 7, "#EXTM3U") == 0 && data.find("#EXTINF:") != string::npos) {
-            if (data.find("#EXT-X-ENDLIST") != string::npos)
+            if (data.find("#EXT-X-ENDLIST") != string::npos && data.find("#EXT-X-BYTERANGE") == string::npos)
                 index(url, data);
             normalize(url, data);
         }
@@ -371,20 +387,24 @@ struct Media {
         auto c = avcodec_alloc_context3(d);
         if (!c)
             return nullptr;
-        avcodec_parameters_to_context(c, par);
+        if (avcodec_parameters_to_context(c, par) < 0) {
+            avcodec_free_context(&c);
+            return nullptr;
+        }
         c->thread_count = 1;
         c->skip_loop_filter = AVDISCARD_ALL;
         if (avcodec_open2(c, d, nullptr) < 0)
             avcodec_free_context(&c);
         return c;
     }
-    bool open(Client &cli, const Stream &s) {
+    bool open(Client &cli, const Stream &s, bool hd = false) {
         av_log_set_level(AV_LOG_QUIET);
         mainClient = &cli;
         downloads = &cache;
+        cache.hd = hd;
         cache.init(s);
         f = avformat_alloc_context();
-        if (!f)
+        if (!f || !pkt || !frame)
             return false;
         f->interrupt_callback.callback = [](void *) -> int { return cancelled.load(); };
         f->probesize = 1300000;
@@ -398,6 +418,8 @@ struct Media {
         if (ret < 0 || avformat_find_stream_info(f, nullptr) < 0)
             return false;
         vi = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        if (vi < 0 || f->streams[vi]->codecpar->codec_id != AV_CODEC_ID_H264)
+            return false;
         int priority = -1;
         for (unsigned i = 0; i < f->nb_streams; i++) {
             auto st = f->streams[i];

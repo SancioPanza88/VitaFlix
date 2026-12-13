@@ -1,5 +1,6 @@
 #pragma once
 #include "i18n.hpp"
+#include "sc_site.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cctype>
+#include <climits>
 #include <string>
 #include <vector>
 #include <deque>
@@ -15,8 +17,8 @@
 #include <curl/curl.h>
 #include "cJSON.h"
 using namespace std;
+void logmsg(string s);
 namespace SC {
-const string unity = "https://streamingunity.fun/";
 struct Title {
     int id = 0;
     string slug, name, plot, date, score, poster, hero;
@@ -204,7 +206,7 @@ struct Client {
         curl_easy_setopt(c, CURLOPT_MAXREDIRS, 5L);
         curl_easy_setopt(c, CURLOPT_PROTOCOLS_STR, "https");
         curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-        curl_easy_setopt(c, CURLOPT_USERAGENT, "VitaFlix/0.6");
+        curl_easy_setopt(c, CURLOPT_USERAGENT, "VitaFlix/0.2.1");
         headers = curl_slist_append(nullptr, ("Accept-Language: " + lang + ",en;q=0.5").c_str());
         curl_easy_setopt(c, CURLOPT_HTTPHEADER, headers);
         curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
@@ -280,8 +282,8 @@ string escape(string s) {
     }
     return out;
 }
-string catalog(int tab, int page = 1, string search = "", string lang = "it") {
-    const string site = unity + lang;
+string catalog(int tab, int page = 1, string search = "", string lang = "it", const string &scUrl = {}) {
+    const string site = scSite(lang, scUrl);
     if (tab == 0)
         return site;
     if (tab == 3)
@@ -289,8 +291,8 @@ string catalog(int tab, int page = 1, string search = "", string lang = "it") {
     return site + "/archive?type=" + string(tab == 1 ? "movie" : "tv") +
            (page > 1 ? "&page=" + to_string(page) : "");
 }
-string details(Title t, int season = -1, string lang = "it") {
-    const string site = unity + lang;
+string details(Title t, int season = -1, string lang = "it", const string &scUrl = {}) {
+    const string site = scSite(lang, scUrl);
     return site + "/titles/" + to_string(t.id) + "-" + t.slug +
            (season < 0 ? "" : "/season-" + to_string(season));
 }
@@ -329,6 +331,7 @@ string quoted(const string &x, size_t &pos) {
         s.erase(i, 1);
     return s;
 }
+#include "sc_request.inc"
 struct Stream {
     string url, referer, error, manifest, language = "it";
 };
@@ -338,7 +341,7 @@ bool audioMatch(string l, const string &code) {
     return l == code || l.rfind(code + "-", 0) == 0 || (code == "it" && l == "ita") ||
            (code == "en" && l == "eng") || (code == "fr" && (l == "fre" || l == "fra")) ||
            (code == "es" && (l == "esp" || l == "spa")) || (code == "de" && (l == "ger" || l == "deu")) ||
-           (code == "pl" && l == "pol");
+           (code == "pl" && l == "pol") || (code == "pt" && l == "por");
 }
 Stream variant(string base, const string &data, int target, string preferred = "it") {
     Stream st;
@@ -349,7 +352,7 @@ Stream variant(string base, const string &data, int target, string preferred = "
         return st;
     }
     string chosen, line, group;
-    int best = 10000;
+    int best = INT_MAX;
     for (size_t i = 0; (i = data.find("#EXT-X-STREAM-INF:", i)) != string::npos;) {
         auto end = data.find('\n', i);
         if (end == string::npos)
@@ -361,11 +364,31 @@ Stream variant(string base, const string &data, int target, string preferred = "
         if (off != string::npos &&
             (sscanf(v.c_str() + off, "RESOLUTION=%dx%d", &w, &h) != 2 || h > 720 || w > 1280))
             continue;
+        // Preserve the best H.264 rendition within the hardware limits. Do not select
+        // unsupported video codecs when a compatible variant shares the playlist.
+        string codec = part(v, "CODECS=\"", "\"");
+        for (auto &ch : codec)
+            ch = tolower((unsigned char)ch);
+        if (codec.find("hvc1") != string::npos || codec.find("hev1") != string::npos ||
+            codec.find("av01") != string::npos || codec.find("vp09") != string::npos ||
+            codec.find("vp9") != string::npos || codec.find("dvhe") != string::npos)
+            continue;
+        auto lf = data.find_first_of("\r\n", i);
+        auto link = data.substr(i, lf - i);
+        if (link.empty() || link[0] == '#')
+            continue;
         int dist = h ? abs(h - target) : 9000;
-        if (dist < best) {
-            best = dist;
+        // A 1280-wide movie may be cropped to 536 lines. Honour its HD rendition.
+        if (target == 720 && w == 1280)
+            dist = 0;
+        int cost = dist * 16 + (codec.find("avc1") == string::npos ? 4 : 0);
+        auto rate = v.find("FRAME-RATE=");
+        if (rate != string::npos && atof(v.c_str() + rate + 11) > 31)
+            cost += 2;
+        if (cost < best) {
+            best = cost;
             line = v;
-            chosen = absolute(base, data.substr(i, data.find_first_of("\r\n", i) - i));
+            chosen = absolute(base, link);
             group = part(v, "AUDIO=\"", "\"");
         }
     }
@@ -401,6 +424,10 @@ Stream vix(Client &cli, const string &src, const string &ref, atomic<bool> *canc
     if (origin(src).rfind("https://vixcloud.", 0) != 0)
         return st;
     auto doc = cli.get(src, cancel, ref);
+    if (doc.data.empty()) {
+        st.error = scProblem(scCode(doc), "Player non disponibile");
+        return st;
+    }
     string cfg = part(doc.data, "window.masterPlaylist", "};");
     if (cfg.empty())
         return st;
@@ -420,27 +447,35 @@ Stream vix(Client &cli, const string &src, const string &ref, atomic<bool> *canc
         master += (master.find('?') == string::npos ? "?" : "&") + escape(k) + "=" + escape(v);
     }
     auto m = cli.get(master, cancel, doc.url);
+    if (m.data.empty()) {
+        st.error = scProblem(scCode(m), "Playlist non disponibile");
+        return st;
+    }
     st = variant(m.url, m.data, target, lang);
     st.language = lang;
     st.referer = doc.url;
     st.error = st.url.empty() ? tr("Playlist non disponibile") : "";
     return st;
 }
-Stream resolve(Client &cli, int id, int ep, atomic<bool> *cancel, int target = 480, string lang = "it") {
-    const string site = unity + lang;
+string playbackAddress(const string &site, int id, int ep, const string &lang) {
+    return site + "/iframe/" + to_string(id) + "?" +
+           (ep ? "episode_id=" + to_string(ep) + "&next_episode=1&" : "") + "language=" + lang;
+}
+Stream resolve(Client &cli, int id, int ep, atomic<bool> *cancel, int target = 480, string lang = "it",
+               const string &scUrl = {}) {
+    const string site = scSite(lang, scUrl);
     Stream st;
     st.error = tr("Player non disponibile");
-    string path = site + "/iframe/" + to_string(id) + "?" +
-                  (ep ? "episode_id=" + to_string(ep) + "&next_episode=1&" : "") + "language=" + lang;
-    auto frame = cli.get(path, cancel, site + "/");
+    string path = playbackAddress(site, id, ep, lang);
+    auto frame = lang == "en"
+                     ? englishRequest(cli, site, path, scUrl.empty(), ScStep::Frame, cancel, 2600000)
+                     : cli.get(path, cancel, site + "/");
     if (frame.data.empty()) {
-        st.error =
-            frame.err == 6 ? tr("DNS non disponibile. Controlla il Wi-Fi") : tr("Provider non raggiungibile");
-        st.error += " (" + to_string(frame.err ? -frame.err : frame.status) + ")";
+        st.error = scProblem(scCode(frame), "Provider non raggiungibile");
         return st;
     }
-    auto src = absolute(frame.url, entity(part(frame.data, "src=\"", "\"", frame.data.find("<iframe"))));
-    if (origin(src).rfind("https://vixcloud.", 0) != 0)
+    auto src = scFrameUrl(frame);
+    if (src.empty() || (cancel && *cancel))
         return st;
     return vix(cli, src, frame.url, cancel, target, lang);
 }

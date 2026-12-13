@@ -1,5 +1,7 @@
 #pragma once
 #include "provider.hpp"
+#include <sys/stat.h>
+#include <ctime>
 // Native versions of the catalogue and episode flows from Streamflix for Android.
 namespace SC {
 #include "registry.inc"
@@ -7,21 +9,26 @@ struct Feed {
     int src = 0, tab = 0, pg = 1, season = -1;
     string q;
     Title show;
+    // Freeze the host at queue time, even if the user edits the settings during a download.
+    string scUrl;
+    string baseUrl() const { return src <= EN ? scSite(codes[src], scUrl) : roots[src]; }
     string address(bool alsoTV = false) const {
         if (liveSource(src))
             return roots[src];
+        if (src == NASA)
+            return show.id ? show.slug : roots[NASA] + "/";
         const string &base = roots[src];
         string p = to_string(pg), text = escape(q);
         bool tv = alsoTV || tab == 2;
         if (show.id) {
             if (src <= EN)
-                return details(show, season, codes[src]);
+                return details(show, season, codes[src], scUrl);
             if (src == FR)
                 return base + "/engine/ajax/sx.php?id=" + to_string(show.id);
             return show.slug;
         }
         if (src <= EN)
-            return catalog(tab, pg, q, codes[src]);
+            return catalog(tab, pg, q, codes[src], scUrl);
         if (src == FR)
             return base + (tab == 3 ? "/engine/ajax/search.php"
                            : tv     ? "/s-tv/page/" + p
@@ -141,18 +148,50 @@ Page listings(const Feed &f, const string &html) {
     };
     if (f.src == FR) {
         bool search = f.tab == 3;
-        blocks(html, search ? "class=\"search-item" : "class=\"short-in", [&](const string &b) {
+        // A search response can contain grouped seasons or an individual movie.
+        // Match the class name without relying on HTML quote style.
+        if (search) {
+            blocks(html, "search-item", [&](const string &b) {
+                auto name = txt(b, "search-title");
+                auto addResult = [&](const string &path, int season, string image) {
+                    int id = numberAt(path, "/");
+                    if (!id || id > 999999999)
+                        return;
+                    Title t;
+                    t.id = id;
+                    t.src = FR;
+                    t.name = name;
+                    t.slug = root + "/index.php?newsid=" + to_string(id);
+                    t.tv = season > 0 || path.find("-saison-") != string::npos ||
+                           name.find("Saison ") != string::npos;
+                    if (season > 0)
+                        t.name += "  /  S" + to_string(season);
+                    poster(t, b);
+                    if (!image.empty())
+                        t.poster = absolute(root + "/", image);
+                    append(p, move(t));
+                };
+                auto seasons = attr(b, "data-seasons");
+                if (!seasons.empty()) {
+                    auto doc = cJSON_Parse(seasons.c_str());
+                    J row;
+                    cJSON_ArrayForEach(row, doc) addResult(str(row, "l"), num(row, "n"), str(row, "p"));
+                    cJSON_Delete(doc);
+                } else {
+                    auto target = attr(b, "onclick");
+                    if (target.find(root) != string::npos)
+                        target.erase(0, target.find(root) + root.size());
+                    addResult(target, 0, "");
+                }
+            });
+            return p;
+        }
+        blocks(html, "class=\"short-in", [&](const string &b) {
             Title t;
             t.src = FR;
             t.id = numberAt(b, "newsid=");
-            if (!t.id && search) {
-                auto a = part(b, "onclick=\"", "\"");
-                auto i = a.find('/');
-                if (i != string::npos)
-                    t.id = atoi(a.c_str() + i + 1);
-            }
             t.slug = root + "/index.php?newsid=" + to_string(t.id);
-            t.name = txt(b, search ? "class=\"search-title" : "class=\"short-title");
+            t.name = txt(b, "class=\"short-title");
             t.date = txt(b, "class=\"short-year", "</div>");
             t.plot = txt(b, "id=\"desc-", "</span>");
             t.tv = f.tab == 2 || b.find("mli-eps") != string::npos || t.name.find("Saison ") != string::npos;
@@ -228,10 +267,19 @@ Page episodesFor(const Feed &f, const string &body) {
     return p;
 }
 #include "channels.inc"
+#include "briptv.inc"
+#include "nasa.inc"
 Page fetch(Client &cli, const Feed &f, atomic<bool> *stop, int &status) {
+    if (f.src == NASA)
+        return nasaFetch(cli, f, stop, status);
+    if (brazilSource(f.src))
+        return fetchBrazil(cli, f, stop, status);
     if (liveSource(f.src))
         return fetchChannels(cli, f, stop, status);
-    auto rep = cli.get(f.address(), stop, roots[f.src] + "/", 3200000, f.post());
+    auto rep = f.src == EN
+                   ? englishRequest(cli, f.baseUrl(), f.address(), f.scUrl.empty(),
+                                    f.show.id ? ScStep::Episodes : ScStep::Catalog, stop, 3200000)
+                   : cli.get(f.address(), stop, f.baseUrl() + "/", 3200000, f.post());
     status = rep.err ? -rep.err : rep.status;
     if (rep.data.empty())
         return {};
@@ -240,7 +288,7 @@ Page fetch(Client &cli, const Feed &f, atomic<bool> *stop, int &status) {
     auto p = listings(f, rep.data);
     if (f.tab == 0 && f.src > EN) {
         if (!stop || !*stop) {
-            auto b = cli.get(f.address(true), stop, roots[f.src] + "/", 3200000);
+            auto b = cli.get(f.address(true), stop, f.baseUrl() + "/", 3200000);
             Feed t = f;
             if (!t.tab)
                 t.tab = 2;
@@ -274,6 +322,7 @@ struct Resolver {
     const Title &t;
     const Episode &e;
     int season;
+    string scUrl;
     Stream stream;
     set<string> seen;
     bool ended() const { return (stop && *stop) || !stream.url.empty(); }
@@ -377,6 +426,19 @@ struct Resolver {
     }
     void live() {
         string u;
+        if (brazilSource(t.src)) {
+            for (const auto &candidate : brazilURLs(c, t, stop)) {
+                if (stop && *stop)
+                    break;
+                if (playlist(candidate, "")) {
+                    if (stream.manifest.find("#EXTINF:") != string::npos &&
+                        !hasAny(stream.manifest, {"#EXT-X-ENDLIST"}))
+                        stream.manifest.clear();
+                    return;
+                }
+            }
+            return;
+        }
         auto r = c.get(roots[t.src], stop, "", 6500000);
         playlistItems(t.src, r.data, "", 1, t.slug, u);
         if (!u.empty() && playlist(u, "") && stream.manifest.find("#EXTINF:") != string::npos &&
@@ -385,9 +447,19 @@ struct Resolver {
     }
     Stream run() {
         if (t.src <= EN)
-            return resolve(c, t.id, e.id, stop, target, codes[t.src]);
+            return resolve(c, t.id, e.id, stop, target, codes[t.src], scUrl);
         stream.error = tr("Nessun flusso HLS compatibile");
-        if (liveSource(t.src))
+        if (t.src == NASA) {
+            const string &url = t.tv ? e.url : t.slug;
+            if (nasaPageUrl(url, false)) {
+                auto document = c.get(url, stop, roots[NASA] + "/");
+                string media = part(document.data, "data-video-url=\"", "\"");
+                if (origin(media) == "https://nasaplus.akamaized.net" && media.find(".m3u8") != string::npos)
+                    playlist(media, url);
+                else if (document.data.empty())
+                    stream.error = scProblem(scCode(document), "Player non disponibile");
+            }
+        } else if (liveSource(t.src))
             live();
         else if (t.src == FR)
             french();

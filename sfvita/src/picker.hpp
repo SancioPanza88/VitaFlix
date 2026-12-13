@@ -1,5 +1,7 @@
 #pragma once
-const int filters[] = {-1, -2, DE, EN, ES, FR, IT};
+const int filters[] = {-1, -2, DE, EN, ES, FR, IT, BR_ALL};
+constexpr int filterCount = sizeof(filters) / sizeof(filters[0]);
+constexpr int filterY = 93, filterStep = 44;
 int filterIdx = 0, picked = 0;
 vector<int> choices;
 set<int> stars;
@@ -18,6 +20,8 @@ void populate(int sel = -1) {
     choices.clear();
     int language = filters[filterIdx];
     for (int i = 0; i < COUNT; i++) {
+        if (!selectable(i))
+            continue;
         if (language == -2 && !stars.count(i))
             continue;
         if (language >= 0 && languageOf(i) != language)
@@ -30,7 +34,7 @@ void populate(int sel = -1) {
 }
 void pickProvider() {
     pickerReturn = mode;
-    for (int i = 2; i < 7; i++)
+    for (int i = 2; i < filterCount; i++)
         if (filters[i] == languageOf(source))
             filterIdx = i;
     mode = CHOOSER;
@@ -38,7 +42,7 @@ void pickProvider() {
     populate(source);
 }
 void setFilter(int index) {
-    filterIdx = (index + 7) % 7;
+    filterIdx = (index % filterCount + filterCount) % filterCount;
     populate(source);
 }
 void markProvider() {
@@ -73,6 +77,7 @@ void selectProvider() {
     }
     requested.clear();
     queryText.clear();
+    brCategory = 0;
     show = {};
     readFav();
     configureTabs();
@@ -111,8 +116,8 @@ void pickerView() {
     string sub = tr("Sistema") + "   /   " + localeLabel(uiLanguage);
     text(916 - min(484, width(sub, 16, 1)), 28, sub, 16, aqua, 1, 484);
     box(33, 76, 893, 1, 0x263645);
-    for (int j = 0; j < 7; j++) {
-        int y = 93 + j * 49;
+    for (int j = 0; j < filterCount; j++) {
+        int y = filterY + j * filterStep;
         bool active = j == filterIdx;
         if (active)
             pill(32, y, 229, 42, 0x15413f, 7);
@@ -191,9 +196,9 @@ void pickerTap(int x, int y, int dx, int dy) {
     if (y < 90)
         return;
     if (x < 275) {
-        if (y > 435)
+        if (y < filterY || y >= filterY + filterCount * filterStep)
             return;
-        setFilter(min(6, (y - 90) / 49));
+        setFilter((y - filterY) / filterStep);
         return;
     }
     int index = firstRow() + (y - 90) / 65;

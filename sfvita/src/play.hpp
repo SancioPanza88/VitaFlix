@@ -7,6 +7,9 @@
 struct Player {
     static constexpr int N = 42;
     Frame frames[N];
+    // Publish the ring size before the first picture and keep it fixed until join().
+    // At 720p only 18 frame buffers are needed, even for long playback sessions.
+    int ringSize = N;
     atomic<unsigned> produced{0}, consumed{0};
     AudioSink sound;
     Thread worker = nullptr;
@@ -76,13 +79,13 @@ struct Player {
     atomic<int> duration{0}, seek{-1}, state{0}, maxFrames{22}, sourceRate{25};
     atomic<bool> done{false}, ack{false}, hasAudio{false}, hardware{false};
     bool paused = false, started = false, seeking = false, nv = true, stats = false, visible = false;
-    string label, error, rateText;
+    string label, error, rateText, scUrl;
     Title item;
     Episode episodeItem{};
     int seasonNo = 0, quality = 480;
     bool showStats = false;
     void start(int number, int episode, string title) {
-        label = verify ? "Test H.264 / AAC   -   480p" : title;
+        label = title;
         id = number;
         ep = episode;
         cancelled = false;
@@ -156,7 +159,7 @@ struct Player {
         if (verify)
             s.url = "https://fixture.invalid/check.m3u8";
         else
-            s = Resolver{c, &cancelled, quality, item, episodeItem, seasonNo}.run();
+            s = Resolver{c, &cancelled, quality, item, episodeItem, seasonNo, scUrl}.run();
         if (s.url.empty()) {
             error = s.error;
             logmsg(error);
@@ -164,7 +167,7 @@ struct Player {
         }
         state = 1;
         Media m;
-        if (!m.open(c, s)) {
+        if (!m.open(c, s, quality == 720)) {
             error = tr("Flusso non disponibile o formato non supportato");
             logmsg(error);
             return;
@@ -175,7 +178,8 @@ struct Player {
         int width = m.video->width, height = m.video->height;
         auto rate = av_guess_frame_rate(m.f, m.f->streams[m.vi], nullptr);
         sourceRate = rate.den && rate.num > 0 ? min(60, max(10, int(av_q2d(rate) + 0.5))) : 25;
-        maxFrames = height > 544 ? 18 : 40;
+        ringSize = (height > 544 || width > 1024) ? 18 : 40;
+        maxFrames = ringSize;
         logmsg("Video " + to_string(width) + "x" + to_string(height) +
                " fps=" + to_string(sourceRate.load()));
         HW hw;
@@ -212,7 +216,7 @@ struct Player {
             for (int j = 1; j < re.n; j++)
                 if (re.f[j].ms < re.f[i].ms)
                     i = j;
-            auto &slot = frames[produced % N];
+            auto &slot = frames[produced % ringSize];
             swap(slot, re.f[i]);
             --re.n;
             if (i != re.n)
@@ -235,19 +239,26 @@ struct Player {
             if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || w > 1280 ||
                 h > 720 || (w & 1) || (h & 1) || !reserve())
                 return;
-            auto &slot = frames[produced % N];
+            auto &slot = frames[produced % ringSize];
             if (!slot.prepare(w, h, false))
                 return;
             slot.ms = m.timeMs(m.vi, f->best_effort_timestamp);
             if (slot.ms < target)
                 return;
             auto dst = slot.p;
-            for (int a = 0; a < 3; a++)
-                for (int y = 0; y < (a ? h / 2 : h); y++) {
-                    int n = a ? w / 2 : w;
-                    memcpy(dst, f->data[a] + y * f->linesize[a], n);
-                    dst += n;
+            for (int a = 0; a < 3; a++) {
+                const int n = a ? w / 2 : w, rows = a ? h / 2 : h;
+                if (f->linesize[a] == n) {
+                    const size_t bytes = size_t(n) * rows;
+                    memcpy(dst, f->data[a], bytes);
+                    dst += bytes;
+                } else {
+                    for (int y = 0; y < rows; y++) {
+                        memcpy(dst, f->data[a] + y * f->linesize[a], n);
+                        dst += n;
+                    }
                 }
+            }
             commit(slot);
         };
         auto audio = [&](AVFrame *f) {
@@ -419,7 +430,7 @@ struct Player {
                 waitingSince = now;
             int reserveMs = aheadMs.load();
             bool buffered = reserveMs < 0 || reserveMs >= bufferGoal || done ||
-                            nextCount >= (bufferGoal > 10000 ? 12 : 5) ||
+                            (reserveMs >= 3000 && cacheFull.load()) ||
                             (waitingSince && now - waitingSince >= (bufferGoal > 10000 ? 24000u : 14000u));
             if (!started && n && buffered &&
                 (n >= unsigned(min(prebuffer, maxFrames.load())) || full() || done) &&
@@ -429,7 +440,7 @@ struct Player {
                 if (verify)
                     logmsg("Avvio riserva ms=" + to_string(reserveMs) +
                            " segmenti=" + to_string(nextCount.load()));
-                clock = max(0, frames[consumed % N].ms);
+                clock = max(0, frames[consumed % ringSize].ms);
                 hud = now + 2400;
                 elapsed = 0;
                 sound.starved = false;
@@ -450,16 +461,16 @@ struct Player {
                 } else {
                     if (!armAudio)
                         advance(now, elapsed, blank, audioClock && (sound.available > 0 || !done));
-                    if (n && abs((int64_t)frames[consumed % N].ms - clock) > 5000)
-                        videoMs = clock = frames[consumed % N].ms;
+                    if (n && abs((int64_t)frames[consumed % ringSize].ms - clock) > 5000)
+                        videoMs = clock = frames[consumed % ringSize].ms;
                     unsigned r = consumed.load();
-                    if (n && frames[r % N].ms <= clock + period * 0.5) {
-                        while (n > 1 && frames[(r + 1) % N].ms < clock - period) {
+                    if (n && frames[r % ringSize].ms <= clock + period * 0.5) {
+                        while (n > 1 && frames[(r + 1) % ringSize].ms < clock - period) {
                             r++;
                             n--;
                             dropped++;
                         }
-                        update(frames[r % N]);
+                        update(frames[r % ringSize]);
                         consumed = r + 1;
                         dirty = true;
                     }
@@ -522,12 +533,13 @@ struct Player {
             }
         }
         if (stats || ((sound.failed || !hasAudio) && state == 2 && overlay)) {
-            string s = string(hardware ? "AVC Vita" : "Software") + "    " + rateText + "    " +
+            string s = tr(hardware ? "AVC Vita" : "Software") + "    " +
+                       (w > 0 ? to_string(w) + "x" + to_string(h) + "    " : "") + rateText + "    " +
                        (sound.failed ? tr("Errore audio")
                         : !hasAudio  ? tr("Traccia assente")
-                                     : "Stereo 48 kHz");
+                                     : tr("Stereo 48 kHz"));
             if (aheadMs >= 0 && aheadMs < 1000000)
-                s += "    Buffer " + to_string(aheadMs.load() / 1000) + " s";
+                s += "    " + tr("Buffer") + " " + to_string(aheadMs.load() / 1000) + " s";
             int size = width(s, 16, 1);
             pill(932 - size - 22, 18, size + 26, 37, ink);
             text(945 - size - 22, 26, s, 16, aqua, 1);
