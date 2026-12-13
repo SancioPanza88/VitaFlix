@@ -67,7 +67,7 @@ Bug reports and issues are very welcome. See [Reporting bugs](#reporting-bugs).
 
 ## Installation
 
-1. Download [`VitaFlix-0.6.vpk`](VitaFlix-0.6.vpk) from this repository.
+1. Download [`VitaFlix-0.1.vpk`](VitaFlix-0.1.vpk) from this repository.
 2. *(Optional)* Verify the file. Its SHA-256 checksum is:
 
    ```
@@ -80,7 +80,7 @@ Bug reports and issues are very welcome. See [Reporting bugs](#reporting-bugs).
 
 Installing a newer `.vpk` the same way updates the existing installation.
 
-Release 0.1 is distributed as `VitaFlix-0.6.vpk`. The file name keeps the internal build number.
+Release 0.1 is distributed as `VitaFlix-0.1.vpk`. The file name keeps the internal build number.
 
 ## Getting started
 
