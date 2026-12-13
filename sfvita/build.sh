@@ -5,6 +5,24 @@ export PATH="$VITASDK/bin:$PATH"
 mkdir -p build
 lib="$VITADEPS"
 flags="-O3 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -ffunction-sections -fdata-sections -Ivendor -I../ff/include -I../ffmpeg-7.1.1 -I$lib/include"
+# Some VitaSDK snapshots ship the DecodeStop import but omit its declaration.
+# Probe the actual SDK linker, not merely the header version.
+cat > build/check-avc-stop.cpp <<'EOF'
+#include <psp2/videodec.h>
+extern "C" int sceAvcdecDecodeStop(const SceAvcdecCtrl *, SceAvcdecArrayPicture *);
+int main() {
+    SceAvcdecCtrl ctrl{};
+    SceAvcdecArrayPicture pictures{};
+    return sceAvcdecDecodeStop(&ctrl, &pictures);
+}
+EOF
+if arm-vita-eabi-g++ -std=gnu++17 $flags build/check-avc-stop.cpp -lSceVideodec_stub -o build/check-avc-stop.elf >build/check-avc-stop.log 2>&1; then
+    flags="$flags -DVITAFLIX_HAVE_AVC_STOP=1"
+    echo "AVC end-of-stream drain: supported"
+else
+    echo "AVC end-of-stream drain: unavailable in installed SDK (final delayed frames may be omitted)"
+    cat build/check-avc-stop.log
+fi
 for n in src/https.c src/images.c vendor/cJSON.c; do
  out=build/$(basename "$n").o
  if [ "$n" -nt "$out" ]; then arm-vita-eabi-gcc $flags -c "$n" -o "$out"; fi

@@ -168,6 +168,10 @@ struct Frame {
         alloc = 0;
     }
 };
+#ifdef VITAFLIX_HAVE_AVC_STOP
+// Match the public VitaSDK declaration, including its C linkage.
+extern "C" int sceAvcdecDecodeStop(const SceAvcdecCtrl *, SceAvcdecArrayPicture *);
+#endif
 struct HW {
     SceAvcdecCtrl ctrl{};
     bool initialized = false, ready = false;
@@ -234,6 +238,10 @@ struct HW {
     }
     ~HW() { close(); }
     int push(AVPacket *p, Frame &out, int ms) {
+#ifndef VITAFLIX_HAVE_AVC_STOP
+        if (!p)
+            return 0;
+#endif
         if (!out.prepare(w, h, true))
             return -1;
         SceAvcdecPicture picture{};
@@ -260,7 +268,16 @@ struct HW {
             au.es.pBuf = es;
             au.es.size = p->size;
         }
-        int ret = p ? sceAvcdecDecode(&ctrl, &au, &batch) : sceAvcdecDecodeStop(&ctrl, &batch);
+        int ret;
+        if (p)
+            ret = sceAvcdecDecode(&ctrl, &au, &batch);
+#ifdef VITAFLIX_HAVE_AVC_STOP
+        else
+            ret = sceAvcdecDecodeStop(&ctrl, &batch);
+#else
+        else
+            return 0;
+#endif
         if (ret < 0)
             return ret;
         if (!batch.numOfOutput)

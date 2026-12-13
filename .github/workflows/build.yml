@@ -37,7 +37,12 @@ jobs:
           VITASDK: /usr/local/vitasdk
         run: |
           export PATH="$VITASDK/bin:$PATH"
-          bash build.sh
+          if ! bash build.sh; then
+            for log in ffmake ffinstall sfvita/build/check-avc-stop.log; do
+              if [ -f "$log" ]; then echo "=== $log ==="; tail -n 100 "$log"; fi
+            done
+            exit 1
+          fi
           test -s sfvita/VitaFlix-0.6.1-PTBR.vpk
           unzip -t sfvita/VitaFlix-0.6.1-PTBR.vpk
           cd sfvita
