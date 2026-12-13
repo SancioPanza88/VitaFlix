@@ -43,7 +43,7 @@ void systemLocale() {
 
 const int qualityOptions[] = {360, 480, 720}, reserveOptions[] = {5, 10, 18};
 struct Options {
-    int provider = IT, quality = 1, reserve = 1, touch = 1, stats = 0;
+    int provider = IT, quality = 1, reserve = 1, touch = 1, stats = 0, hevc = 0;
 } config;
 int optionRow = 0;
 bool writeText(const string &path, const string &data) {
@@ -73,14 +73,15 @@ void loadConfig() {
     field("reserve", config.reserve, 3);
     field("touch", config.touch, 2);
     field("stats", config.stats, 2);
+    field("hevc", config.hevc, 2);
     cJSON_Delete(d);
 }
 bool saveConfig() {
     char b[200];
     snprintf(b, sizeof b,
-             "{\"console\":\"%s\",\"provider\":%d,\"quality\":%d,\"reserve\":%d,\"touch\":%d,\"stats\":%d}",
+             "{\"console\":\"%s\",\"provider\":%d,\"quality\":%d,\"reserve\":%d,\"touch\":%d,\"stats\":%d,\"hevc\":%d}",
              systemCode().c_str(), config.provider, config.quality, config.reserve, config.touch,
-             config.stats);
+             config.stats, config.hevc);
     return writeText(save + "impostazioni.json", b);
 }
 void changeOption(int dir) {
@@ -101,6 +102,9 @@ void changeOption(int dir) {
     case 4:
         cycle(config.stats, 2);
         break;
+    case 5:
+        cycle(config.hevc, 2);
+        break;
     }
 }
 void optionsView() {
@@ -110,18 +114,19 @@ void optionsView() {
     text(916 - width(loc, 16, 1), 33, loc, 16, aqua, 1);
     box(35, 86, 890, 1, 0x263645);
     string rows[] = {tr("Provider"), tr("Qualità preferita"), tr("Buffer iniziale"), tr("Comandi touch"),
-                     tr("Statistiche video")};
+                     tr("Statistiche video"), tr("HEVC sperimentale")};
     int i = config.provider;
     string values[] = {labels[i] + "    /    " + names[i], to_string(qualityOptions[config.quality]) + "p",
                        to_string(reserveOptions[config.reserve]) + " s",
                        tr(config.touch ? "Attivi" : "Disattivati"),
-                       tr(config.stats ? "Attivi" : "Disattivati")};
-    for (int r = 0; r < 5; r++) {
+                       tr(config.stats ? "Attivi" : "Disattivati"),
+                       tr(config.hevc ? "Attivi" : "Disattivati")};
+    for (int r = 0; r < 6; r++) {
         bool on = r == optionRow;
-        int y = 105 + r * 68;
-        pill(34, y, 892, 59, on ? 0x153941 : panel, 8);
+        int y = 101 + r * 59;
+        pill(34, y, 892, 52, on ? 0x153941 : panel, 8);
         if (on)
-            pill(34, y + 8, 5, 43, aqua, 2);
+            pill(34, y + 8, 5, 36, aqua, 2);
         text(56, y + 16, rows[r], 19, white, 1);
         if (r)
             text(403, y + 14, "<", 22, on ? aqua : muted, 1);
@@ -129,7 +134,7 @@ void optionsView() {
         text(874, y + 14, ">", 22, on ? aqua : muted, 1);
     }
     text(38, 487, tr("O   Indietro") + "           " + tr("X   Seleziona"), 16, muted, 1);
-    pill(612, 471, 314, 51, optionRow == 5 ? white : aqua);
+    pill(612, 471, 314, 51, optionRow == 6 ? white : aqua);
     string ok = "START    " + tr("Salva e chiudi");
     text(769 - width(ok, 17, 1) / 2, 486, ok, 17, ink, 1);
 }

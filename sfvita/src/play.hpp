@@ -74,7 +74,7 @@ struct Player {
     int intervalFrames = 0, prebuffer = 30;
     unsigned last = 0, hud = 0, begin = 0, interval = 0;
     atomic<int> duration{0}, seek{-1}, state{0}, maxFrames{22}, sourceRate{25};
-    atomic<bool> done{false}, ack{false}, hasAudio{false}, hardware{false};
+    atomic<bool> done{false}, ack{false}, hasAudio{false}, hardware{false}, hevc{false};
     bool paused = false, started = false, seeking = false, nv = true, stats = false, visible = false;
     string label, error, rateText;
     Title item;
@@ -102,6 +102,7 @@ struct Player {
         ack = false;
         hasAudio = false;
         hardware = false;
+        hevc = false;
         maxFrames = 22;
         started = paused = seeking = visible = false;
         stats = verify || showStats;
@@ -165,7 +166,8 @@ struct Player {
         state = 1;
         Media m;
         if (!m.open(c, s)) {
-            error = tr("Flusso non disponibile o formato non supportato");
+            error = tr(m.hevcRejected ? "HEVC disattivato o non compatibile (8 bit, 480p max)" :
+                       "Flusso non disponibile o formato non supportato");
             logmsg(error);
             return;
         }
@@ -175,12 +177,13 @@ struct Player {
         int width = m.video->width, height = m.video->height;
         auto rate = av_guess_frame_rate(m.f, m.f->streams[m.vi], nullptr);
         sourceRate = rate.den && rate.num > 0 ? min(60, max(10, int(av_q2d(rate) + 0.5))) : 25;
-        maxFrames = height > 544 ? 18 : 40;
+        hevc = m.video->codec_id == AV_CODEC_ID_HEVC;
+        maxFrames = hevc ? 16 : height > 544 ? 18 : 40;
         logmsg("Video " + to_string(width) + "x" + to_string(height) +
                " fps=" + to_string(sourceRate.load()));
         HW hw;
         hardware = m.video->codec_id == AV_CODEC_ID_H264 && hw.init(width, height);
-        logmsg(hardware ? "AVC Vita" : "AVC software");
+        logmsg(hardware ? "AVC Vita" : string("Software: ") + avcodec_get_name(m.video->codec_id));
         int count = 0, target = -1, previous = -1, hardwareFrames = 0;
         double step = rate.num > 0 && rate.den > 0 ? 1000. * rate.den / rate.num : 40.;
         if (step < 12 || step > 120)
@@ -232,6 +235,8 @@ struct Player {
         };
         auto video = [&](AVFrame *f) {
             int w = f->width, h = f->height;
+            if (hevc && (w > 854 || h > 480))
+                return;
             if ((f->format != AV_PIX_FMT_YUV420P && f->format != AV_PIX_FMT_YUVJ420P) || w > 1280 ||
                 h > 720 || (w & 1) || (h & 1) || !reserve())
                 return;
@@ -529,7 +534,7 @@ struct Player {
             }
         }
         if (stats || ((sound.failed || !hasAudio) && state == 2 && overlay)) {
-            string s = tr(hardware ? "AVC Vita" : "Software") + "    " + rateText + "    " +
+            string s = tr(hardware ? "AVC Vita" : hevc ? "HEVC software" : "Software") + "    " + rateText + "    " +
                        (sound.failed ? tr("Errore audio")
                         : !hasAudio  ? tr("Traccia assente")
                                      : tr("Stereo 48 kHz"));

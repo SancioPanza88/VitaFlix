@@ -343,6 +343,7 @@ struct Media {
     Download cache;
     AVFormatContext *f = nullptr;
     int vi = -1, ai = -1;
+    bool hevcRejected = false;
     AVCodecContext *video = nullptr, *audio = nullptr;
     SwrContext *swr = nullptr;
     AVFrame *frame = av_frame_alloc();
@@ -371,9 +372,13 @@ struct Media {
         auto c = avcodec_alloc_context3(d);
         if (!c)
             return nullptr;
-        avcodec_parameters_to_context(c, par);
+        if (avcodec_parameters_to_context(c, par) < 0) {
+            avcodec_free_context(&c);
+            return nullptr;
+        }
         c->thread_count = 1;
-        c->skip_loop_filter = AVDISCARD_ALL;
+        if (par->codec_id == AV_CODEC_ID_H264)
+            c->skip_loop_filter = AVDISCARD_ALL;
         if (avcodec_open2(c, d, nullptr) < 0)
             avcodec_free_context(&c);
         return c;
@@ -398,6 +403,16 @@ struct Media {
         if (ret < 0 || avformat_find_stream_info(f, nullptr) < 0)
             return false;
         vi = av_find_best_stream(f, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+        if (vi < 0)
+            return false;
+        auto vp = f->streams[vi]->codecpar;
+        if (vp->codec_id == AV_CODEC_ID_HEVC &&
+            (!experimentalHEVC || vp->width > 854 || vp->height > 480 ||
+             (vp->format != AV_PIX_FMT_NONE && vp->format != AV_PIX_FMT_YUV420P &&
+              vp->format != AV_PIX_FMT_YUVJ420P) || vp->bits_per_raw_sample > 8)) {
+            hevcRejected = true;
+            return false;
+        }
         int priority = -1;
         for (unsigned i = 0; i < f->nb_streams; i++) {
             auto st = f->streams[i];

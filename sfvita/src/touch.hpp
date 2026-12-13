@@ -11,8 +11,8 @@ void touchAction(int x, int y, int dx, int dy) {
             input(SCE_CTRL_START);
             return;
         }
-        if (y >= 103 && y < 420) {
-            optionRow = min(4, (y - 103) / 63);
+        if (y >= 101 && y < 455) {
+            optionRow = min(5, (y - 101) / 59);
             if (!optionRow) {
                 pickProvider();
                 return;

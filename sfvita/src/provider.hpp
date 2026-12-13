@@ -16,6 +16,7 @@
 #include "cJSON.h"
 using namespace std;
 namespace SC {
+inline std::atomic<bool> experimentalHEVC{false};
 const string unity = "https://streamingunity.fun/";
 struct Title {
     int id = 0;
@@ -349,7 +350,7 @@ Stream variant(string base, const string &data, int target, string preferred = "
         return st;
     }
     string chosen, line, group;
-    int best = 10000;
+    int best = 20000;
     for (size_t i = 0; (i = data.find("#EXT-X-STREAM-INF:", i)) != string::npos;) {
         auto end = data.find('\n', i);
         if (end == string::npos)
@@ -361,7 +362,12 @@ Stream variant(string base, const string &data, int target, string preferred = "
         if (off != string::npos &&
             (sscanf(v.c_str() + off, "RESOLUTION=%dx%d", &w, &h) != 2 || h > 720 || w > 1280))
             continue;
-        int dist = h ? abs(h - target) : 9000;
+        const bool hevc = v.find("hvc1") != string::npos || v.find("hev1") != string::npos;
+        if (hevc && (!experimentalHEVC || h > 480 || w > 854 || !h || !w))
+            continue;
+        int dist = (h ? abs(h - target) : 9000) * 2;
+        if (experimentalHEVC && !hevc)
+            ++dist;
         if (dist < best) {
             best = dist;
             line = v;

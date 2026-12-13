@@ -185,6 +185,7 @@ void play() {
     player.episodeItem = back == EPISODES ? show.episodes[which] : Episode{};
     player.quality = qualityOptions[config.quality];
     player.showStats = config.stats;
+    experimentalHEVC = config.hevc != 0;
     bufferGoal = reserveOptions[config.reserve] * 1000;
     player.start(t.id, e, title);
 }
@@ -363,7 +364,7 @@ void input(unsigned k) {
         return;
     }
     if (mode == SETTINGS) {
-        if (o || (k & SCE_CTRL_START) || (optionRow == 5 && x)) {
+        if (o || (k & SCE_CTRL_START) || (optionRow == 6 && x)) {
             bool changed = config.provider != source;
             source = config.provider;
             if (!saveConfig())
@@ -385,7 +386,7 @@ void input(unsigned k) {
                 openTab(tab);
             return;
         }
-        optionRow = (optionRow + dy + 6) % 6;
+        optionRow = (optionRow + dy + 7) % 7;
         if (!optionRow && (dx || x))
             pickProvider();
         else if (dx || x)

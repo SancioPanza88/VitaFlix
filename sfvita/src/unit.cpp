@@ -7,6 +7,13 @@ int main() {
     uiLanguage = 99;
     assert(tr("Film") == "Film");
     uiLanguage = 0;
+    const string mixed = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=640x360,CODECS=\"hvc1.1.6.L90.B0\"\nhevc.m3u8\n"
+                         "#EXT-X-STREAM-INF:RESOLUTION=640x360,CODECS=\"avc1.64001e\"\navc.m3u8\n";
+    experimentalHEVC = false;
+    assert(variant("https://test.invalid/master.m3u8", mixed, 360).url == "https://test.invalid/avc.m3u8");
+    experimentalHEVC = true;
+    assert(variant("https://test.invalid/master.m3u8", mixed, 360).url == "https://test.invalid/hevc.m3u8");
+    experimentalHEVC = false;
     set<string> storage;
     for (int id = 0; id < COUNT; id++) {
         assert(storage.insert(prefix(id)).second);

@@ -166,6 +166,9 @@ inline std::string tr(const char *key) {
         {"Buffer", "Buffer", "Búfer", "Tampon", "Puffer", "Bufor", "Buffer"},
         {"Software", "Software", "Software", "Logiciel", "Software", "Programowo", "Software"},
         {"AVC Vita", "AVC Vita", "AVC Vita", "AVC Vita", "AVC Vita", "AVC Vita", "AVC Vita"},
+        {"HEVC sperimentale", "Experimental HEVC", "HEVC experimental", "HEVC expérimental", "HEVC experimentell", "Eksperymentalny HEVC", "HEVC experimental"},
+        {"HEVC disattivato o non compatibile (8 bit, 480p max)", "HEVC disabled or unsupported (8-bit, 480p max)", "HEVC desactivado o incompatible (8 bits, máx. 480p)", "HEVC désactivé ou incompatible (8 bits, 480p max.)", "HEVC deaktiviert oder inkompatibel (8 Bit, max. 480p)", "HEVC wyłączony lub nieobsługiwany (8 bitów, maks. 480p)", "HEVC desativado ou incompatível (8 bits, até 480p)"},
+        {"HEVC software", "HEVC software", "HEVC por software", "HEVC logiciel", "HEVC Software", "HEVC programowo", "HEVC por software"},
     };
     if (uiLanguage <= 0 || uiLanguage >= 7)
         return key;
