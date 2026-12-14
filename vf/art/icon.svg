@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
- <defs>
- <linearGradient id="navy" x1="0%" y1="0%" x2="65%" y2="100%"><stop stop-color="#153546"/><stop offset="1" stop-color="#061320"/></linearGradient>
- <linearGradient id="sea" x1="0%" y1="0%" x2="85%" y2="85%"><stop stop-color="#b0ffed"/><stop offset="1" stop-color="#35e2be"/></linearGradient>
- <linearGradient id="fold" x1="0%" y1="0%" x2="10%" y2="100%"><stop stop-color="#56eac9"/><stop offset="1" stop-color="#118c88"/></linearGradient>
- </defs><rect width="128" height="128" fill="url(#navy)"/><path fill="url(#fold)" d="M17 29H41L70 95Q68 101 61 101H53Z"/>
-<path fill="url(#sea)" d="M53 101L84 29H108L76 97Q74 101 68 101Z"/>
-<path fill="#ff8166" d="M48 27Q48 23 52 25L74 36Q77 38 74 40L52 51Q48 53 48 49Z"/></svg>
